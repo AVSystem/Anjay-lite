@@ -3599,6 +3599,77 @@ ANJ_UNIT_TEST(dm_integration, write_replace_operation_with_observation_update) {
                           false);
 }
 
+ANJ_UNIT_TEST(dm_integration, write_replace_operation_empty_string_plaintext) {
+    SET_UP();
+    strcpy(res_4_buff, "existing value");
+    msg.content_format = _ANJ_COAP_FORMAT_PLAINTEXT;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_RESOURCE_PATH(111, 2, 4);
+    msg.payload = (uint8_t *) "";
+    msg.payload_size = 0;
+
+    PROCESS_REQUEST(false);
+    char expected[] = "\x61"              // ACK, tkl 1
+                      "\x44\x11\x11\x01"; // Changed, msg_id, token
+    verify_payload(expected, sizeof(expected) - 1, &msg);
+
+    ANJ_UNIT_ASSERT_EQUAL(strlen(res_4_buff), 0);
+    ANJ_UNIT_ASSERT_EQUAL(transaction_end_results[TRANSACTION_END_RESULT_OBJ_1],
+                          ANJ_DM_TRANSACTION_SUCCESS);
+}
+
+// SenmlCBOR record can't be empty, so the request should be rejected
+ANJ_UNIT_TEST(dm_integration,
+              write_replace_operation_empty_string_senmlcbor_corrupted) {
+    SET_UP();
+    strcpy(res_4_buff, "existing value");
+    msg.content_format = _ANJ_COAP_FORMAT_SENML_CBOR;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_RESOURCE_PATH(111, 2, 4);
+    msg.payload = (uint8_t *) "";
+    msg.payload_size = 0;
+
+    PROCESS_REQUEST(false);
+    char expected[] = "\x61"              // ACK, tkl 1
+                      "\x80\x11\x11\x01"; // bad request, msg_id token
+    verify_payload(expected, sizeof(expected) - 1, &msg);
+
+    ANJ_UNIT_ASSERT_EQUAL(strlen(res_4_buff), strlen("existing value"));
+    ANJ_UNIT_ASSERT_EQUAL(transaction_end_results[TRANSACTION_END_RESULT_OBJ_1],
+                          ANJ_DM_TRANSACTION_FAILURE);
+}
+
+ANJ_UNIT_TEST(dm_integration, write_replace_operation_empty_string_senmlcbor) {
+    SET_UP();
+
+    strcpy(res_4_buff, "existing value");
+
+    static const uint8_t input_payload[] = {
+        "\x81"         // array(1)
+        "\xA2"         // map(2)
+        "\x00"         // unsigned(0) => SenML Name
+        "\x68/111/2/4" // text(8)
+        "\x03"         // unsigned(3) => SenML String
+        "\x60"         // text(0)
+    };
+
+    msg.content_format = _ANJ_COAP_FORMAT_SENML_CBOR;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_RESOURCE_PATH(111, 2, 4);
+    msg.payload = (uint8_t *) (uintptr_t) input_payload;
+    msg.payload_size = sizeof(input_payload) - 1;
+
+    PROCESS_REQUEST(false);
+
+    char expected[] = "\x61"              // ACK, tkl 1
+                      "\x44\x11\x11\x01"; // Changed, msg_id, token
+    verify_payload(expected, sizeof(expected) - 1, &msg);
+
+    ANJ_UNIT_ASSERT_EQUAL(strlen(res_4_buff), 0);
+    ANJ_UNIT_ASSERT_EQUAL(transaction_end_results[TRANSACTION_END_RESULT_OBJ_1],
+                          ANJ_DM_TRANSACTION_SUCCESS);
+}
+
 #ifdef ANJ_WITH_OBSERVE_COMPOSITE
 ANJ_UNIT_TEST(
         dm_integration,

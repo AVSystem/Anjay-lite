@@ -557,7 +557,7 @@ ANJ_UNIT_TEST(tlv_in_types, no_value) {
               _ANJ_IO_WANT_NEXT_PAYLOAD);
 }
 
-ANJ_UNIT_TEST(tlv_in_types, no_value_with_payload_finished) {
+ANJ_UNIT_TEST(tlv_in_types, empty_opaque) {
     static char DATA[] = "\xC0\x01";
     TEST_ENV(DATA, TEST_INSTANCE_PATH, true);
     anj_data_type_t type_bitmask = ANJ_DATA_TYPE_ANY;
@@ -569,6 +569,27 @@ ANJ_UNIT_TEST(tlv_in_types, no_value_with_payload_finished) {
     ASSERT_NULL(value);
     ASSERT_OK(_anj_io_in_ctx_get_entry(&ctx, &type_bitmask, &value, &path));
     ASSERT_EQ(type_bitmask, ANJ_DATA_TYPE_BYTES);
+    ASSERT_TRUE(anj_uri_path_equal(path, &ANJ_MAKE_RESOURCE_PATH(3, 4, 1)));
+    ASSERT_NULL(value->bytes_or_string.data);
+    ASSERT_EQ(value->bytes_or_string.offset, 0);
+    ASSERT_EQ(value->bytes_or_string.chunk_length, 0);
+    ASSERT_EQ(value->bytes_or_string.full_length_hint, 0);
+    ASSERT_EQ(_anj_io_in_ctx_get_entry(&ctx, &type_bitmask, &value, &path),
+              _ANJ_IO_EOF);
+}
+
+ANJ_UNIT_TEST(tlv_in_types, empty_string) {
+    static char DATA[] = "\xC0\x01";
+    TEST_ENV(DATA, TEST_INSTANCE_PATH, true);
+    anj_data_type_t type_bitmask = ANJ_DATA_TYPE_ANY;
+    ASSERT_EQ(_anj_io_in_ctx_get_entry(&ctx, &type_bitmask, &value, &path),
+              _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
+    ASSERT_EQ(type_bitmask, ANJ_DATA_TYPE_ANY);
+    type_bitmask = ANJ_DATA_TYPE_STRING;
+    ASSERT_TRUE(anj_uri_path_equal(path, &ANJ_MAKE_RESOURCE_PATH(3, 4, 1)));
+    ASSERT_NULL(value);
+    ASSERT_OK(_anj_io_in_ctx_get_entry(&ctx, &type_bitmask, &value, &path));
+    ASSERT_EQ(type_bitmask, ANJ_DATA_TYPE_STRING);
     ASSERT_TRUE(anj_uri_path_equal(path, &ANJ_MAKE_RESOURCE_PATH(3, 4, 1)));
     ASSERT_NULL(value->bytes_or_string.data);
     ASSERT_EQ(value->bytes_or_string.offset, 0);

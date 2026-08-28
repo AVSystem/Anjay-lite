@@ -511,6 +511,7 @@ int anj_dm_write_bytes_chunked(const anj_res_value_t *value,
                                size_t buffer_len,
                                size_t *out_bytes_len,
                                bool *out_is_last_chunk) {
+    assert(value && buffer && buffer_len > 0);
     size_t offset = value->bytes_or_string.offset;
     size_t chunk_length = value->bytes_or_string.chunk_length;
     size_t full_length = value->bytes_or_string.full_length_hint;
@@ -518,14 +519,17 @@ int anj_dm_write_bytes_chunked(const anj_res_value_t *value,
     if (offset + chunk_length > buffer_len) {
         return ANJ_DM_ERR_INTERNAL;
     }
-    memcpy(&buffer[offset], value->bytes_or_string.data, chunk_length);
-    if ((offset + chunk_length == full_length) && out_bytes_len) {
+
+    if (chunk_length) {
+        memcpy(&buffer[offset], value->bytes_or_string.data, chunk_length);
+    }
+
+    bool is_last_chunk = (offset + chunk_length == full_length);
+    if (is_last_chunk && out_bytes_len) {
         *out_bytes_len = full_length;
-        if (out_is_last_chunk) {
-            *out_is_last_chunk = true;
-        }
-    } else if (out_is_last_chunk) {
-        *out_is_last_chunk = false;
+    }
+    if (out_is_last_chunk) {
+        *out_is_last_chunk = is_last_chunk;
     }
     return 0;
 }
@@ -534,6 +538,7 @@ int anj_dm_write_string_chunked(const anj_res_value_t *value,
                                 char *buffer,
                                 size_t buffer_len,
                                 bool *out_is_last_chunk) {
+    assert(value && buffer && buffer_len > 0);
     size_t offset = value->bytes_or_string.offset;
     size_t chunk_length = value->bytes_or_string.chunk_length;
     size_t full_length = value->bytes_or_string.full_length_hint;
@@ -541,14 +546,16 @@ int anj_dm_write_string_chunked(const anj_res_value_t *value,
     if (offset + chunk_length > buffer_len - 1) {
         return ANJ_DM_ERR_INTERNAL;
     }
-    memcpy(&buffer[offset], value->bytes_or_string.data, chunk_length);
-    if (offset + chunk_length == full_length) {
+    if (chunk_length) {
+        memcpy(&buffer[offset], value->bytes_or_string.data, chunk_length);
+    }
+
+    bool is_last_chunk = (offset + chunk_length == full_length);
+    if (is_last_chunk) {
         buffer[full_length] = '\0';
-        if (out_is_last_chunk) {
-            *out_is_last_chunk = true;
-        }
-    } else if (out_is_last_chunk) {
-        *out_is_last_chunk = false;
+    }
+    if (out_is_last_chunk) {
+        *out_is_last_chunk = is_last_chunk;
     }
     return 0;
 }

@@ -465,9 +465,12 @@ int _anj_io_in_ctx_get_entry(_anj_io_in_ctx_t *ctx,
 /**
  * Retrieves the number of elements in the incoming data.
  *
- * This data, if available, will be populated inside the context after the first
- * successful call to @ref _anj_io_in_ctx_get_entry, and may be retrieved at any
- * time afterwards.
+ * Whether and when this information becomes available depends on the input
+ * format. For formats that explicitly encode the total number of entries, it
+ * becomes available after the relevant part of the payload has been processed,
+ * which may happen before the first successful call to
+ * @ref _anj_io_in_ctx_get_entry. Once available, it may be retrieved at any
+ * time.
  *
  * @param ctx       Input context to operate on.
  * @param out_count Variable that, on successful exit, will be filled with the

@@ -1,5 +1,12 @@
 # Changelog
 
+## Anjay Lite 3.0.1 (August 28th, 2026)
+
+### Bugfixes
+- Empty Plain Text and Opaque payloads in Write operations are now processed
+  as zero-length string and byte values instead of being skipped.
+- Pinned the GitPython Python package to a specific version, as version 3.1.60 contains a regression.
+
 ## Anjay Lite 3.0.0 (August 21st, 2026)
 
 ### BREAKING CHANGES

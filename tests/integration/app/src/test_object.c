@@ -21,11 +21,13 @@
 #define LABEL_RID 1
 #define MULTI_VALUE_RID 2
 #define WRITE_ONLY_RID 3
+#define READ_WRITE_STRING_RID 4
 
 #define INITIAL_INSTANCE_COUNT 3
 #define MAX_INSTANCE_COUNT 6
-#define RESOURCE_COUNT 4
+#define RESOURCE_COUNT 5
 #define MULTI_VALUE_MAX_INST_COUNT 2
+#define READ_WRITE_STRING_MAX_SIZE 10
 
 static anj_dm_res_t resources[MAX_INSTANCE_COUNT][RESOURCE_COUNT];
 
@@ -41,6 +43,7 @@ typedef struct {
     double write_only_value;
     anj_riid_t res_insts[MULTI_VALUE_MAX_INST_COUNT];
     int res_instance_values[MULTI_VALUE_MAX_INST_COUNT];
+    char read_write_string[READ_WRITE_STRING_MAX_SIZE];
 } instance_state_t;
 
 typedef struct {
@@ -73,6 +76,10 @@ static void init_instance_resources(anj_dm_res_t *resources,
     resources[WRITE_ONLY_RID].rid = WRITE_ONLY_RID;
     resources[WRITE_ONLY_RID].type = ANJ_DATA_TYPE_DOUBLE;
     resources[WRITE_ONLY_RID].kind = ANJ_DM_RES_W;
+
+    resources[READ_WRITE_STRING_RID].rid = READ_WRITE_STRING_RID;
+    resources[READ_WRITE_STRING_RID].type = ANJ_DATA_TYPE_STRING;
+    resources[READ_WRITE_STRING_RID].kind = ANJ_DM_RES_RW;
 }
 
 static instance_state_t *find_instance(anj_iid_t iid) {
@@ -125,6 +132,9 @@ static int resource_read(anj_t *anj,
 
         out_value->int_value = *res_inst_value;
         return 0;
+    case READ_WRITE_STRING_RID:
+        out_value->bytes_or_string.data = instance->read_write_string;
+        return 0;
     default:
         return ANJ_DM_ERR_NOT_FOUND;
     }
@@ -154,6 +164,12 @@ static int resource_write(anj_t *anj,
         *res_inst_value = value->int_value;
     } else if (rid == WRITE_ONLY_RID) {
         instance->write_only_value = value->double_value;
+    } else if (rid == READ_WRITE_STRING_RID) {
+        memcpy(instance->read_write_string, value->bytes_or_string.data,
+               value->bytes_or_string.chunk_length);
+        instance->read_write_string[value->bytes_or_string.chunk_length] = '\0';
+    } else {
+        return ANJ_DM_ERR_NOT_FOUND;
     }
     return 0;
 }
@@ -209,6 +225,8 @@ static void instance_init_resource_values(instance_state_t *instance,
     } else {
         instance->label = LABEL_NULL;
     }
+
+    instance->read_write_string[0] = '\0';
 }
 
 static int instance_create(anj_t *anj, const anj_dm_obj_t *obj, anj_iid_t iid) {

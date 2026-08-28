@@ -122,7 +122,8 @@ def test_write_and_read_on_different_path_deep(app_spawner):
               content=CBOR.serialize([{SenmlLabel.BASE_NAME: "/1234/0", SenmlLabel.NAME: "/0", SenmlLabel.VALUE: 0.0},
                                       {SenmlLabel.NAME: "/1",
                                        SenmlLabel.STRING: "first"},
-                                      {SenmlLabel.NAME: "/2/0", SenmlLabel.VALUE: 2}]))
+                                      {SenmlLabel.NAME: "/2/0", SenmlLabel.VALUE: 2},
+                                      {SenmlLabel.NAME: "/4", SenmlLabel.STRING: ""}]))
 
         _write(server, "/1234/0",
                format=coap.ContentFormat.APPLICATION_LWM2M_SENML_CBOR,
@@ -154,12 +155,15 @@ def test_write_and_read_on_different_path_deep(app_spawner):
                       SenmlLabel.NAME: "/0/0", SenmlLabel.VALUE: 0.0},
                   {SenmlLabel.NAME: "/0/1", SenmlLabel.STRING: "first"},
                   {SenmlLabel.NAME: "/0/2/0", SenmlLabel.VALUE: 2},
+                  {SenmlLabel.NAME: "/0/4", SenmlLabel.STRING: ""},
                   {SenmlLabel.NAME: "/1/0", SenmlLabel.VALUE: 1.0},
                   {SenmlLabel.NAME: "/1/1", SenmlLabel.STRING: "second"},
                   {SenmlLabel.NAME: "/1/2/0", SenmlLabel.VALUE: 0},
+                  {SenmlLabel.NAME: "/1/4", SenmlLabel.STRING: ""},
                   {SenmlLabel.NAME: "/2/0", SenmlLabel.VALUE: 2.0},
                   {SenmlLabel.NAME: "/2/1", SenmlLabel.STRING: "third"},
-                  {SenmlLabel.NAME: "/2/2/0", SenmlLabel.VALUE: 0}
+                  {SenmlLabel.NAME: "/2/2/0", SenmlLabel.VALUE: 0},
+                  {SenmlLabel.NAME: "/2/4", SenmlLabel.STRING: ""}
               ]))
 
 
@@ -225,6 +229,35 @@ def test_write_and_read_resource_different_content_formats(app_spawner):
         _write_and_read(server, PATH_TO_DISABLE_TIMEOUT,
                         format=coap.ContentFormat.APPLICATION_LWM2M_SENML_ETCH_CBOR,
                         content=CBOR.serialize([{SenmlLabel.BASE_NAME: "/1/0/5", SenmlLabel.VALUE: 60}]))
+
+
+def test_write_empty_string_plaintext(app_spawner):
+    server = _make_nosec_server()
+
+    with app_spawner.spawn_app() as app:
+        _init_app_nosec_server(app, server)
+        _handle_register(server)
+
+        # Write the initial value.
+        _write(server,
+               "/1234/0/4",
+               format=coap.ContentFormat.TEXT_PLAIN,
+               content=b"ddD")
+        # Verify the initial value.
+        _read(server,
+              "/1234/0/4",
+              format=coap.ContentFormat.TEXT_PLAIN,
+              content=b"ddD")
+        # An empty Plain Text payload represents an empty string.
+        _write(server,
+               "/1234/0/4",
+               format=coap.ContentFormat.TEXT_PLAIN,
+               content=b"")
+        # Verify that the previous value has been replaced.
+        _read(server,
+              "/1234/0/4",
+              format=coap.ContentFormat.TEXT_PLAIN,
+              content=b"")
 
 
 def test_write_and_read_resource_unsupported_content_format(app_spawner):
@@ -335,12 +368,15 @@ def test_write_resource_instances(app_spawner):
                       SenmlLabel.NAME: "/0/0", SenmlLabel.VALUE: 0.0},
                   {SenmlLabel.NAME: "/0/1", SenmlLabel.STRING: "first"},
                   {SenmlLabel.NAME: "/0/2/6666", SenmlLabel.VALUE: 38},
+                  {SenmlLabel.NAME: "/0/4", SenmlLabel.STRING: ""},
                   {SenmlLabel.NAME: "/1/0", SenmlLabel.VALUE: 1.0},
                   {SenmlLabel.NAME: "/1/1", SenmlLabel.STRING: "second"},
                   {SenmlLabel.NAME: "/1/2/0", SenmlLabel.VALUE: 0},
+                  {SenmlLabel.NAME: "/1/4", SenmlLabel.STRING: ""},
                   {SenmlLabel.NAME: "/2/0", SenmlLabel.VALUE: 2.0},
                   {SenmlLabel.NAME: "/2/1", SenmlLabel.STRING: "third"},
-                  {SenmlLabel.NAME: "/2/2/0", SenmlLabel.VALUE: 0}
+                  {SenmlLabel.NAME: "/2/2/0", SenmlLabel.VALUE: 0},
+                  {SenmlLabel.NAME: "/2/4", SenmlLabel.STRING: ""}
               ]))
 
 
@@ -476,7 +512,8 @@ def test_create(app_spawner):
                   {SenmlLabel.BASE_NAME: "/1234/3",
                       SenmlLabel.NAME: "/0", SenmlLabel.VALUE: 3.0},
                   {SenmlLabel.NAME: "/1", SenmlLabel.STRING: 'fourth'},
-                  {SenmlLabel.NAME: "/2/0", SenmlLabel.VALUE: 0}
+                  {SenmlLabel.NAME: "/2/0", SenmlLabel.VALUE: 0},
+                  {SenmlLabel.NAME: "/4", SenmlLabel.STRING: ""}
               ]))
 
         # fifth object instance doesn't exist
@@ -499,7 +536,8 @@ def test_create(app_spawner):
                 SenmlLabel.NAME: "/0", SenmlLabel.VALUE: 5.0},
             {SenmlLabel.NAME: "/1", SenmlLabel.STRING: 'sixth'},
             {SenmlLabel.NAME: "/2/0", SenmlLabel.VALUE: 100},
-            {SenmlLabel.NAME: "/2/1", SenmlLabel.VALUE: 200}
+            {SenmlLabel.NAME: "/2/1", SenmlLabel.VALUE: 200},
+            {SenmlLabel.NAME: "/4", SenmlLabel.STRING: ""}
         ])
         _read(server, '/1234/5',
               format=coap.ContentFormat.APPLICATION_LWM2M_SENML_CBOR,
@@ -560,6 +598,7 @@ def test_delete(app_spawner):
                    SenmlLabel.NAME: "/0", SenmlLabel.VALUE: 2.0},
                   {SenmlLabel.NAME: "/1", SenmlLabel.STRING: 'third'},
                   {SenmlLabel.NAME: "/2/0", SenmlLabel.VALUE: 0},
+                  {SenmlLabel.NAME: "/4", SenmlLabel.STRING: ""}
               ]))
 
         # delete resource instance

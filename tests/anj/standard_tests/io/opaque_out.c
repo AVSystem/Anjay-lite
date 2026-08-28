@@ -589,4 +589,24 @@ TEST_EXT_BYTES_COMPLEX(buf_len_250_input_257, DataToEncode257, 250)
 TEST_EXT_BYTES_COMPLEX(buf_len_251_input_257, DataToEncode257, 251)
 #    endif // ANJ_WITH_EXTERNAL_DATA
 
+ANJ_UNIT_TEST(opaque_out, bytes_empty_input) {
+    char DataInput[] = "";
+    anj_io_out_entry_t input = { 0 };
+    input.type = ANJ_DATA_TYPE_BYTES;
+    input.value.bytes_or_string.chunk_length = sizeof(DataInput) - 1;
+    input.value.bytes_or_string.data = DataInput;
+    input.value.bytes_or_string.offset = 0;
+
+    opaque_test_env_t env;
+    opaque_test_setup(&env);
+    env.entry = input;
+    ANJ_UNIT_ASSERT_EQUAL(_anj_io_out_ctx_new_entry(&env.ctx, &env.entry), 0);
+    ANJ_UNIT_ASSERT_EQUAL(env.ctx.encoder.opaque.entry_added, true);
+    ANJ_UNIT_ASSERT_EQUAL(_anj_io_out_ctx_get_payload(&env.ctx, env.buf,
+                                                      env.buffer_length,
+                                                      &env.copied_bytes),
+                          0);
+    ANJ_UNIT_ASSERT_EQUAL(0, env.copied_bytes);
+}
+
 #endif // ANJ_WITH_OPAQUE

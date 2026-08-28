@@ -23,11 +23,11 @@ ANJ_DM_FW_UPDATE_RESULT_INTEGRITY_FAILURE on mismatch.
 
 import base64
 import struct
-import sys
 import time
 import zlib
 import socket
 
+from git import exc
 import pytest
 
 import framework_tools.lwm2m.messages as msgs
@@ -111,8 +111,8 @@ class PropagatingThreadMixin:
     def run(self):
         try:
             super().run()
-        except BaseException:
-            self._thread_exception = sys.exception()
+        except BaseException as exc:
+            self._thread_exception = exc
 
     def join(self):
         super().join()

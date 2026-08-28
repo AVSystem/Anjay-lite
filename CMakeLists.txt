@@ -21,7 +21,7 @@ include(ExternalProject)
 set(anjay_lite_DIR "cmake")
 find_package(anjay_lite REQUIRED)
 
-set(ANJAY_LITE_VERSION "3.0.0" CACHE STRING "Anjay library version")
+set(ANJAY_LITE_VERSION "3.0.1" CACHE STRING "Anjay library version")
 
 find_program(VALGRIND_EXECUTABLE valgrind)
 

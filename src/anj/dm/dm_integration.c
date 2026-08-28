@@ -696,6 +696,22 @@ void _anj_dm_process_request(anj_t *anj,
             if (ret_val) {
                 ret_val = map_anj_io_err_to_coap_code(ret_val);
             }
+            // Plain Text and Opaque content formats can legally represent an
+            // empty resource value using an empty payload. In that case, the
+            // exchange layer does not invoke the write_payload callback, so
+            // process the payload here. Create operation can be legally empty,
+            // but we don't process it here.
+            if (!ret_val && !request->payload_size
+                    && ctx->operation != _ANJ_OP_DM_CREATE) {
+                if (request->content_format == _ANJ_COAP_FORMAT_PLAINTEXT
+                        || request->content_format
+                                       == _ANJ_COAP_FORMAT_OPAQUE_STREAM) {
+                    ret_val = process_write(anj, request->payload, 0, true);
+                } else {
+                    dm_log(L_ERROR, "Invalid request");
+                    ret_val = ANJ_COAP_CODE_BAD_REQUEST;
+                }
+            }
             break;
         case _ANJ_OP_DM_READ:
             _anj_dm_get_readable_res_count(anj, &res_count);
@@ -729,7 +745,8 @@ void _anj_dm_process_request(anj_t *anj,
 #endif // ANJ_WITH_COMPOSITE_OPERATIONS
         case _ANJ_OP_DM_EXECUTE:
             if (!request->payload_size) {
-                // write_handler won't be called for empty payload
+                // If payload is provided, this function will be called in
+                // _dm_write_payload.
                 ret_val = _anj_dm_execute(anj, NULL, 0);
             }
             *out_response_code = ANJ_COAP_CODE_CHANGED;

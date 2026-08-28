@@ -4286,4 +4286,78 @@ ANJ_UNIT_TEST(cbor_in_huge, huge_payload_byte_by_byte) {
                           _ANJ_IO_EOF);
 }
 
+ANJ_UNIT_TEST(cbor_in_value, empty_string) {
+    char RESOURCE[] = {
+        "\x81"         // array(1)
+        "\xA2"         // map(2)
+        "\x00"         // unsigned(0) => SenML Name
+        "\x68/13/26/1" // text(8)
+        "\x03"         // unsigned(3) => SenML String
+        "\x60"         // text(0)
+    };
+    _anj_io_in_ctx_t ctx;
+    ANJ_UNIT_ASSERT_SUCCESS(_anj_io_in_ctx_init(
+            &ctx, _ANJ_OP_DM_WRITE_PARTIAL_UPDATE,
+            &ANJ_MAKE_RESOURCE_PATH(13, 26, 1), _ANJ_COAP_FORMAT_SENML_CBOR));
+    ANJ_UNIT_ASSERT_SUCCESS(_anj_io_in_ctx_feed_payload(
+            &ctx, RESOURCE, sizeof(RESOURCE) - 1, true));
+
+    size_t count;
+    ANJ_UNIT_ASSERT_SUCCESS(_anj_io_in_ctx_get_entry_count(&ctx, &count));
+    ANJ_UNIT_ASSERT_EQUAL(count, 1);
+
+    anj_data_type_t type = ANJ_DATA_TYPE_ANY;
+    const anj_res_value_t *value;
+    const anj_uri_path_t *path;
+    ANJ_UNIT_ASSERT_SUCCESS(
+            _anj_io_in_ctx_get_entry(&ctx, &type, &value, &path));
+
+    ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_STRING);
+    ANJ_UNIT_ASSERT_EQUAL(value->bytes_or_string.offset, 0);
+    ANJ_UNIT_ASSERT_EQUAL(value->bytes_or_string.chunk_length, 0);
+    ANJ_UNIT_ASSERT_EQUAL(value->bytes_or_string.full_length_hint, 0);
+    anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
+
+    type = ANJ_DATA_TYPE_ANY;
+    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
+                          _ANJ_IO_EOF);
+}
+
+ANJ_UNIT_TEST(cbor_in_value, empty_bytes) {
+    char RESOURCE[] = {
+        "\x81"         // array(1)
+        "\xA2"         // map(2)
+        "\x00"         // unsigned(0) => SenML Name
+        "\x68/13/26/1" // text(8)
+        "\x08"         // unsigned(8) => SenML Data
+        "\x40"         // bytes(0)
+    };
+    _anj_io_in_ctx_t ctx;
+    ANJ_UNIT_ASSERT_SUCCESS(_anj_io_in_ctx_init(
+            &ctx, _ANJ_OP_DM_WRITE_PARTIAL_UPDATE,
+            &ANJ_MAKE_RESOURCE_PATH(13, 26, 1), _ANJ_COAP_FORMAT_SENML_CBOR));
+    ANJ_UNIT_ASSERT_SUCCESS(_anj_io_in_ctx_feed_payload(
+            &ctx, RESOURCE, sizeof(RESOURCE) - 1, true));
+
+    size_t count;
+    ANJ_UNIT_ASSERT_SUCCESS(_anj_io_in_ctx_get_entry_count(&ctx, &count));
+    ANJ_UNIT_ASSERT_EQUAL(count, 1);
+
+    anj_data_type_t type = ANJ_DATA_TYPE_ANY;
+    const anj_res_value_t *value;
+    const anj_uri_path_t *path;
+    ANJ_UNIT_ASSERT_SUCCESS(
+            _anj_io_in_ctx_get_entry(&ctx, &type, &value, &path));
+
+    ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_BYTES);
+    ANJ_UNIT_ASSERT_EQUAL(value->bytes_or_string.offset, 0);
+    ANJ_UNIT_ASSERT_EQUAL(value->bytes_or_string.chunk_length, 0);
+    ANJ_UNIT_ASSERT_EQUAL(value->bytes_or_string.full_length_hint, 0);
+    anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
+
+    type = ANJ_DATA_TYPE_ANY;
+    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
+                          _ANJ_IO_EOF);
+}
+
 #endif // ANJ_WITH_SENML_CBOR

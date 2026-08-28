@@ -748,6 +748,28 @@ ANJ_UNIT_TEST(text_encoder, bytes_empty_input) {
     ANJ_UNIT_ASSERT_EQUAL(0, env.copied_bytes);
 }
 
+ANJ_UNIT_TEST(text_encoder, string_empty_input) {
+    char DataInput[] = "";
+    anj_io_out_entry_t input = { 0 };
+    input.type = ANJ_DATA_TYPE_STRING;
+    input.value.bytes_or_string.chunk_length = sizeof(DataInput) - 1;
+    input.value.bytes_or_string.data = DataInput;
+    input.value.bytes_or_string.offset = 0;
+
+    text_test_env_t env;
+    text_test_setup(&env);
+
+    env.entry = input;
+
+    ANJ_UNIT_ASSERT_EQUAL(_anj_io_out_ctx_new_entry(&env.ctx, &env.entry), 0);
+    ANJ_UNIT_ASSERT_EQUAL(env.ctx.encoder.text.entry_added, true);
+    ANJ_UNIT_ASSERT_EQUAL(_anj_io_out_ctx_get_payload(&env.ctx, env.buf,
+                                                      env.buffer_length,
+                                                      &env.copied_bytes),
+                          0);
+    ANJ_UNIT_ASSERT_EQUAL(0, env.copied_bytes);
+}
+
 #    define TEST_INT_IMPL(Name, Num, DataEncoded)               \
         ANJ_UNIT_TEST(text_encoder, Name) {                     \
             anj_io_out_entry_t input = { 0 };                   \

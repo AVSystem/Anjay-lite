@@ -36,9 +36,6 @@ static void test_single_resource(void *buff, size_t buff_size) {
     ANJ_UNIT_ASSERT_SUCCESS(
             _anj_io_in_ctx_feed_payload(&ctx, buff, buff_size, true));
 
-    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry_count(&ctx, &(size_t) { 0 }),
-                          _ANJ_IO_ERR_FORMAT);
-
     anj_data_type_t type = ANJ_DATA_TYPE_ANY;
     const anj_res_value_t *value;
     const anj_uri_path_t *path;
@@ -100,9 +97,6 @@ static void test_single_resource_instance(void *buff, size_t buff_size) {
     ANJ_UNIT_ASSERT_SUCCESS(
             _anj_io_in_ctx_feed_payload(&ctx, buff, buff_size, true));
 
-    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry_count(&ctx, &(size_t) { 0 }),
-                          _ANJ_IO_ERR_FORMAT);
-
     anj_data_type_t type = ANJ_DATA_TYPE_ANY;
     const anj_res_value_t *value;
     const anj_uri_path_t *path;
@@ -142,9 +136,6 @@ static void test_two_resources(void *buff, size_t buff_size) {
             &ANJ_MAKE_INSTANCE_PATH(13, 26), _ANJ_COAP_FORMAT_OMA_LWM2M_CBOR));
     ANJ_UNIT_ASSERT_SUCCESS(
             _anj_io_in_ctx_feed_payload(&ctx, buff, buff_size, true));
-
-    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry_count(&ctx, &(size_t) { 0 }),
-                          _ANJ_IO_ERR_FORMAT);
 
     anj_data_type_t type = ANJ_DATA_TYPE_ANY;
     const anj_res_value_t *value;
@@ -227,9 +218,6 @@ ANJ_UNIT_TEST(lwm2m_cbor_in_resource, bytes) {
     ANJ_UNIT_ASSERT_SUCCESS(
             _anj_io_in_ctx_feed_payload(&ctx, DATA, sizeof(DATA) - 1, true));
 
-    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry_count(&ctx, &(size_t) { 0 }),
-                          _ANJ_IO_ERR_FORMAT);
-
     anj_data_type_t type = ANJ_DATA_TYPE_ANY;
     const anj_res_value_t *value;
     const anj_uri_path_t *path;
@@ -266,9 +254,6 @@ ANJ_UNIT_TEST(lwm2m_cbor_in_resource, bytes_indefinite) {
                                 _ANJ_COAP_FORMAT_OMA_LWM2M_CBOR));
     ANJ_UNIT_ASSERT_SUCCESS(
             _anj_io_in_ctx_feed_payload(&ctx, DATA, sizeof(DATA) - 1, true));
-
-    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry_count(&ctx, &(size_t) { 0 }),
-                          _ANJ_IO_ERR_FORMAT);
 
     anj_data_type_t type = ANJ_DATA_TYPE_ANY;
     const anj_res_value_t *value;
@@ -327,9 +312,6 @@ ANJ_UNIT_TEST(lwm2m_cbor_in_resource, string) {
     ANJ_UNIT_ASSERT_SUCCESS(
             _anj_io_in_ctx_feed_payload(&ctx, DATA, sizeof(DATA) - 1, true));
 
-    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry_count(&ctx, &(size_t) { 0 }),
-                          _ANJ_IO_ERR_FORMAT);
-
     anj_data_type_t type = ANJ_DATA_TYPE_ANY;
     const anj_res_value_t *value;
     const anj_uri_path_t *path;
@@ -369,9 +351,6 @@ ANJ_UNIT_TEST(lwm2m_cbor_in_resource_instance, null_and_int) {
                                 _ANJ_COAP_FORMAT_OMA_LWM2M_CBOR));
     ANJ_UNIT_ASSERT_SUCCESS(
             _anj_io_in_ctx_feed_payload(&ctx, DATA, sizeof(DATA) - 1, true));
-
-    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry_count(&ctx, &(size_t) { 0 }),
-                          _ANJ_IO_ERR_FORMAT);
 
     anj_data_type_t type = ANJ_DATA_TYPE_ANY;
     const anj_res_value_t *value;
@@ -419,9 +398,6 @@ ANJ_UNIT_TEST(lwm2m_cbor_in_resource, all_types) {
             &ANJ_MAKE_INSTANCE_PATH(13, 26), _ANJ_COAP_FORMAT_OMA_LWM2M_CBOR));
     ANJ_UNIT_ASSERT_SUCCESS(
             _anj_io_in_ctx_feed_payload(&ctx, DATA, sizeof(DATA) - 1, true));
-
-    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry_count(&ctx, &(size_t) { 0 }),
-                          _ANJ_IO_ERR_FORMAT);
 
     anj_data_type_t type = ANJ_DATA_TYPE_ANY;
     const anj_res_value_t *value;
@@ -539,9 +515,6 @@ static void test_composite(void *buff, size_t buff_size) {
     ANJ_UNIT_ASSERT_SUCCESS(
             _anj_io_in_ctx_feed_payload(&ctx, buff, buff_size, true));
 
-    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry_count(&ctx, &(size_t) { 0 }),
-                          _ANJ_IO_ERR_FORMAT);
-
     anj_data_type_t type = ANJ_DATA_TYPE_ANY;
     const anj_res_value_t *value;
     const anj_uri_path_t *path;
@@ -613,9 +586,6 @@ ANJ_UNIT_TEST(lwm2m_cbor_in, path_too_long_1) {
     ANJ_UNIT_ASSERT_SUCCESS(
             _anj_io_in_ctx_feed_payload(&ctx, DATA, sizeof(DATA) - 1, true));
 
-    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry_count(&ctx, &(size_t) { 0 }),
-                          _ANJ_IO_ERR_FORMAT);
-
     anj_data_type_t type = ANJ_DATA_TYPE_ANY;
     const anj_res_value_t *value;
     const anj_uri_path_t *path;
@@ -633,9 +603,6 @@ ANJ_UNIT_TEST(lwm2m_cbor_in, path_too_long_2) {
             _ANJ_COAP_FORMAT_OMA_LWM2M_CBOR));
     ANJ_UNIT_ASSERT_SUCCESS(
             _anj_io_in_ctx_feed_payload(&ctx, DATA, sizeof(DATA) - 1, true));
-
-    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry_count(&ctx, &(size_t) { 0 }),
-                          _ANJ_IO_ERR_FORMAT);
 
     anj_data_type_t type = ANJ_DATA_TYPE_ANY;
     const anj_res_value_t *value;
@@ -671,9 +638,6 @@ ANJ_UNIT_TEST(lwm2m_cbor_in, path_too_long_3) {
             _ANJ_COAP_FORMAT_OMA_LWM2M_CBOR));
     ANJ_UNIT_ASSERT_SUCCESS(
             _anj_io_in_ctx_feed_payload(&ctx, DATA, sizeof(DATA) - 1, true));
-
-    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry_count(&ctx, &(size_t) { 0 }),
-                          _ANJ_IO_ERR_FORMAT);
 
     anj_data_type_t type = ANJ_DATA_TYPE_ANY;
     const anj_res_value_t *value;
@@ -824,6 +788,49 @@ ANJ_UNIT_TEST(lwm2m_cbor_in, split_payload) {
                                                        &path),
                               _ANJ_IO_EOF);
     }
+}
+
+ANJ_UNIT_TEST(lwm2m_cbor_in_resource, empty_string) {
+    // {[13, 26, 1]: ""}
+    char DATA[] = {
+        "\xA1"     // map(1)
+        "\x83"     // array(3)
+        "\x0D"     // unsigned(13)
+        "\x18\x1A" // unsigned(26)
+        "\x01"     // unsigned(1)
+        "\x60"     // text(0)
+    };
+
+    _anj_io_in_ctx_t ctx;
+    ANJ_UNIT_ASSERT_SUCCESS(
+            _anj_io_in_ctx_init(&ctx, _ANJ_OP_DM_WRITE_PARTIAL_UPDATE,
+                                &ANJ_MAKE_RESOURCE_PATH(13, 26, 1),
+                                _ANJ_COAP_FORMAT_OMA_LWM2M_CBOR));
+    ANJ_UNIT_ASSERT_SUCCESS(
+            _anj_io_in_ctx_feed_payload(&ctx, DATA, sizeof(DATA) - 1, true));
+
+    anj_data_type_t type = ANJ_DATA_TYPE_ANY;
+    const anj_res_value_t *value;
+    const anj_uri_path_t *path;
+
+    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
+                          _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
+    ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_STRING | ANJ_DATA_TYPE_OBJLNK);
+    ANJ_UNIT_ASSERT_NULL(value);
+    anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
+
+    type = ANJ_DATA_TYPE_STRING;
+    ANJ_UNIT_ASSERT_SUCCESS(
+            _anj_io_in_ctx_get_entry(&ctx, &type, &value, &path));
+    ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_STRING);
+    ANJ_UNIT_ASSERT_EQUAL(value->bytes_or_string.offset, 0);
+    ANJ_UNIT_ASSERT_EQUAL(value->bytes_or_string.chunk_length, 0);
+    ANJ_UNIT_ASSERT_EQUAL(value->bytes_or_string.full_length_hint, 0);
+    anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
+
+    type = ANJ_DATA_TYPE_ANY;
+    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
+                          _ANJ_IO_EOF);
 }
 
 #endif // ANJ_WITH_LWM2M_CBOR
