@@ -8,36 +8,26 @@
 import cbor2
 import itertools
 
-from framework_tools.lwm2m.server import Lwm2mServer, coap
+from framework_tools.lwm2m.server import coap
 from framework_tools.lwm2m.coap.content_format import ContentFormat
 import framework_tools.lwm2m.messages as msgs
 from framework_tools.lwm2m.senml_cbor import CBOR, SenmlLabel
 import pytest
 
+from helpers import app_init, lwm2m_ops, servers
+
 import utils
-import itertools
 
 ENDPOINT = "test-endpoint"
 LIFETIME = 50
 
 
 def _init_and_accept_register(app, server):
-    assert app.rpc.call("init", {
-        "endpoint": ENDPOINT,
-        "servers": [{
-            "uri": f"coap://127.0.0.1:{server.get_listen_port()}",
-            "security": {
-                "kind": "nosec",
-            },
-        }],
-    }) == 0
+    app_init.init_app_with_nosec_server(
+        app, server, endpoint=ENDPOINT)
 
-    register = server.recv()
-    utils.assert_msg_equal(
-        msgs.Lwm2mRegister(
-            f"/rd?ep={ENDPOINT}&lt={LIFETIME}&lwm2m=1.2&b=U"),
-        register)
-    server.send(msgs.Lwm2mCreated.matching(register)(location="/rd/1"))
+    lwm2m_ops.handle_register(
+        server, endpoint=ENDPOINT, lifetime=LIFETIME, location="/rd/1")
 
 
 def _send(app, resources, content_format="senml_cbor"):
@@ -66,23 +56,15 @@ def _senml_values(payload):
     return values
 
 
-def _receive_send(
-        server, content_format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR):
-    packet = server.recv()
-    utils.assert_msg_equal(msgs.Lwm2mSend(format=content_format), packet)
-    server.send(msgs.Lwm2mChanged.matching(packet)())
-    return packet
-
-
 def test_basic_send(app_spawner):
     """A client sends the requested resource in SenML CBOR."""
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
 
         assert _send(app, [_record("/1/0/1", "uint")]) == 0
-        packet = _receive_send(server)
+        packet = lwm2m_ops.handle_send(server)
 
         assert _senml_values(packet.content) == {"/1/0/1": LIFETIME}
 
@@ -90,7 +72,7 @@ def test_basic_send(app_spawner):
 @utils.app_config({"ANJ_OUT_PAYLOAD_BUFFER_SIZE": 128})
 def test_send_with_block_transfer(app_spawner):
     """A Send payload larger than the output buffer is transferred using Block1."""
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
@@ -131,38 +113,30 @@ def test_send_with_block_transfer(app_spawner):
 def test_send_respects_mute_send(app_spawner):
     ANJ_SEND_ERR_NOT_ALLOWED = -8
     """Mute Send prevents new Send operations until the resource is cleared."""
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
 
         assert _send(app, [_record("/1/0/1", "uint")]) == 0
-        _receive_send(server)
+        lwm2m_ops.handle_send(server)
 
-        write = msgs.Lwm2mWrite(
-            "/1/0/23", format=ContentFormat.TEXT_PLAIN, content=b"1")
-        server.send(write)
-        utils.assert_msg_equal(
-            msgs.Lwm2mChanged.matching(write)(), server.recv())
+        lwm2m_ops.write(server, "/1/0/23", b"1")
 
         assert _send(app, [_record("/1/0/1", "uint")]) == ANJ_SEND_ERR_NOT_ALLOWED
         with pytest.raises(TimeoutError):
             server.recv(timeout_s=0.5)
 
-        write = msgs.Lwm2mWrite(
-            "/1/0/23", format=ContentFormat.TEXT_PLAIN, content=b"0")
-        server.send(write)
-        utils.assert_msg_equal(
-            msgs.Lwm2mChanged.matching(write)(), server.recv())
+        lwm2m_ops.write(server, "/1/0/23", b"0")
 
         assert _send(app, [_record("/1/0/1", "uint")]) == 0
-        _receive_send(server)
+        lwm2m_ops.handle_send(server)
 
 
 @utils.app_config({"ANJ_LWM2M_SEND_QUEUE_SIZE": 2})
 def test_parallel_send_operations(app_spawner):
     """Two queued Send operations retain independent records and complete in valid order."""
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
@@ -171,8 +145,8 @@ def test_parallel_send_operations(app_spawner):
         assert _send(app, [_record("/3/0/0", "string"),
                            _record("/3/0/1", "string")]) == 0
 
-        first = _receive_send(server)
-        second = _receive_send(server)
+        first = lwm2m_ops.handle_send(server)
+        second = lwm2m_ops.handle_send(server)
 
         assert _senml_values(first.content) == {"/1/0/1": LIFETIME}
         assert _senml_values(second.content) == {
@@ -195,7 +169,7 @@ def _flatten_lwm2m_cbor(value, path=""):
 
 def test_send_with_lwm2m_cbor(app_spawner):
     """A Send operation encodes two resources using LwM2M CBOR."""
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
@@ -204,8 +178,8 @@ def test_send_with_lwm2m_cbor(app_spawner):
             app, [_record("/3/0/0", "string"),
                   _record("/3/0/1", "string")],
                   content_format="lwm2m_cbor") == 0
-        packet = _receive_send(
-            server, content_format=ContentFormat.APPLICATION_LWM2M_CBOR)
+        packet = lwm2m_ops.handle_send(
+            server, format=ContentFormat.APPLICATION_LWM2M_CBOR)
 
         assert _flatten_lwm2m_cbor(cbor2.loads(packet.content)) == {
             "/3/0/0": "AVSystem",

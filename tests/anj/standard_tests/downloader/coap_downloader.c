@@ -190,6 +190,16 @@ static char response_2[] = "\x68"         // header v 0x01, Ack, tkl 8
                            "\x21\x22\x23\x24\x25\x26\x27\x28"
                            "\x31\x32\x33\x34\x35\x36\x37\x38";
 
+static char response_2_etag_mismatch[] =
+        "\x68"                             // header v 0x01, Ack, tkl 8
+        "\x45\x00\x00"                     // Content code 2.05
+        "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF" // token
+        "\x41\xA3"                         // etag 0xA3
+        "\xd1\x06\x18"                     // block2 num 1, more true, size 16
+        "\xFF"                             // payload marker
+        "\x21\x22\x23\x24\x25\x26\x27\x28"
+        "\x31\x32\x33\x34\x35\x36\x37\x38";
+
 static char request_2[] = "\x48"         // Confirmable, tkl 8
                           "\x01\x00\x00" // GET 0x01, msg id
                           "\x00\x00\x00\x00\x00\x00\x00\x00" // token
@@ -734,6 +744,112 @@ ANJ_UNIT_TEST(coap_downloader, invalid_server_response) {
                           ANJ_COAP_DOWNLOADER_ERR_INVALID_RESPONSE);
 }
 
+// Test: invalid server responses are retried until the retry budget is
+// exhausted. Each retry resumes from block 1, and the third invalid response
+// finishes the download with ERR_INVALID_RESPONSE.
+// Client downloader             | Network / Server
+// ------------------------------------------------
+// GET -------------------------->
+//                               <---- ACK 2.05 block2 0 more
+// GET block2 1 ---------------->
+//                               <---- ACK 4.00 Bad Request
+// close connection
+// retry delay expires
+// GET block2 1 ---------------->
+//                               <---- ACK 4.00 Bad Request
+// close connection
+// retry delay expires
+// GET block2 1 ---------------->
+//                               <---- ACK 4.00 Bad Request
+// close connection
+// finish with ERR_INVALID_RESPONSE
+ANJ_UNIT_TEST(coap_downloader, invalid_server_response_retries) {
+    TEST_INIT_RETRY();
+    START_DOWNLOAD(BASE_URI);
+    HANDLE_REQUEST(request_1, response_1);
+    HANDLE_REQUEST(request_2, response_bad_request);
+
+    ASSERT_RETRY_SCHEDULED(ANJ_COAP_DOWNLOADER_STATUS_DOWNLOADING, 1);
+    WAIT_FOR_RETRY_AND_RESTART();
+
+    mock.bytes_to_send = 500;
+    g_callback_counter = 0;
+    anj_coap_downloader_step(&ctx);
+    COPY_TOKEN_AND_MSG_ID(request_2, 8);
+    ANJ_UNIT_ASSERT_EQUAL(sizeof(request_2) - 1, mock.bytes_sent);
+    ANJ_UNIT_ASSERT_EQUAL_BYTES_SIZED(mock.send_data_buffer, request_2,
+                                      mock.bytes_sent);
+
+    ADD_RESPONSE(response_bad_request);
+    mock.bytes_to_send = 0;
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.status, ANJ_COAP_DOWNLOADER_STATUS_FINISHING);
+    ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 0);
+
+    ASSERT_RETRY_SCHEDULED(ANJ_COAP_DOWNLOADER_STATUS_RETRYING, 2);
+    WAIT_FOR_RETRY_AND_RESTART();
+
+    mock.bytes_to_send = 500;
+    g_callback_counter = 0;
+    anj_coap_downloader_step(&ctx);
+    COPY_TOKEN_AND_MSG_ID(request_2, 8);
+    ANJ_UNIT_ASSERT_EQUAL(sizeof(request_2) - 1, mock.bytes_sent);
+    ANJ_UNIT_ASSERT_EQUAL_BYTES_SIZED(mock.send_data_buffer, request_2,
+                                      mock.bytes_sent);
+
+    ADD_RESPONSE(response_bad_request);
+    mock.bytes_to_send = 0;
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.status, ANJ_COAP_DOWNLOADER_STATUS_FINISHING);
+    ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 0);
+
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.status, ANJ_COAP_DOWNLOADER_STATUS_FAILED);
+    ANJ_UNIT_ASSERT_EQUAL(g_set_connection_status,
+                          ANJ_COAP_DOWNLOADER_STATUS_FINISHING);
+    ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 1);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.current_retry_attempts, 2);
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_EQUAL(g_set_connection_status,
+                          ANJ_COAP_DOWNLOADER_STATUS_FAILED);
+    ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 2);
+    ANJ_UNIT_ASSERT_EQUAL(anj_coap_downloader_get_error(&ctx),
+                          ANJ_COAP_DOWNLOADER_ERR_INVALID_RESPONSE);
+}
+
+// Test: a download recovers when the server returns a valid response on the
+// first retry. The retry resumes from block 1 and the remaining blocks are
+// downloaded normally.
+// Client downloader             | Network / Server
+// ------------------------------------------------
+// GET -------------------------->
+//                               <---- ACK 2.05 block2 0 more
+// GET block2 1 ---------------->
+//                               <---- ACK 4.00 Bad Request
+// close connection
+// retry delay expires
+// GET block2 1 ---------------->
+//                               <---- ACK 2.05 block2 1 more
+// GET block2 2 ---------------->
+//                               <---- ACK 2.05 block2 2
+// close connection
+// finish successfully
+ANJ_UNIT_TEST(coap_downloader, invalid_server_response_next_try_succeeds) {
+    TEST_INIT_RETRY();
+    START_DOWNLOAD(BASE_URI);
+    HANDLE_REQUEST(request_1, response_1);
+    HANDLE_REQUEST(request_2, response_bad_request);
+
+    ASSERT_RETRY_SCHEDULED(ANJ_COAP_DOWNLOADER_STATUS_DOWNLOADING, 1);
+    WAIT_FOR_RETRY_AND_RESTART();
+
+    HANDLE_REQUEST(request_2, response_2);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.current_retry_attempts, 0);
+    ANJ_UNIT_ASSERT_EQUAL(anj_coap_downloader_get_error(&ctx), 0);
+    HANDLE_REQUEST(request_3, response_3);
+    FINAL_CHECK();
+}
+
 uint8_t reset_response[] = "\x70"          // ACK, tkl 0
                            "\x00\x22\x22"; // empty msg
 
@@ -841,7 +957,7 @@ ANJ_UNIT_TEST(coap_downloader, too_many_paths_error) {
     FINAL_CHECK();
 }
 
-#define TEST_INIT_NO_RETRANSMISSION()                             \
+#define TEST_INIT_NO_RETRANSMISSION(Retry_count)                  \
     mock_time_reset();                                            \
     net_api_mock_t mock = { 0 };                                  \
     net_api_mock_ctx_init(&mock);                                 \
@@ -856,6 +972,8 @@ ANJ_UNIT_TEST(coap_downloader, too_many_paths_error) {
         .event_cb = coap_downloader_callback,                     \
         .event_cb_arg = NULL,                                     \
         .udp_tx_params = &udp_tx_params,                          \
+        .retry_count = (Retry_count),                             \
+        .retry_delay = anj_time_duration_new(10, ANJ_TIME_UNIT_S) \
     };                                                            \
     g_data_len = 0;                                               \
     g_callback_counter = 0;                                       \
@@ -863,7 +981,7 @@ ANJ_UNIT_TEST(coap_downloader, too_many_paths_error) {
     ANJ_UNIT_ASSERT_SUCCESS(anj_coap_downloader_init(&ctx, &config));
 
 ANJ_UNIT_TEST(coap_downloader, exchange_timeout) {
-    TEST_INIT_NO_RETRANSMISSION();
+    TEST_INIT_NO_RETRANSMISSION(0);
     START_DOWNLOAD(BASE_URI);
 
     mock.bytes_to_send = 500;
@@ -886,8 +1004,45 @@ ANJ_UNIT_TEST(coap_downloader, exchange_timeout) {
                           ANJ_COAP_DOWNLOADER_ERR_TIMEOUT);
 }
 
+// Test: a download is retried after the CoAP exchange times out and the next
+// attempt completes normally.
+// Client downloader             | Network / Server
+// ------------------------------------------------
+// GET -------------------------->
+//              exchange timeout
+// close connection
+// retry delay expires
+// GET -------------------------->
+//                               <---- ACK 2.05 block2 0 more
+// GET block2 1 ---------------->
+//                               <---- ACK 2.05 block2 1 more
+// GET block2 2 ---------------->
+//                               <---- ACK 2.05 block2 2
+ANJ_UNIT_TEST(coap_downloader, retry_after_exchange_timeout) {
+    TEST_INIT_NO_RETRANSMISSION(3);
+    START_DOWNLOAD(BASE_URI);
+
+    mock.bytes_to_send = 500;
+    anj_coap_downloader_step(&ctx);
+    COPY_TOKEN_AND_MSG_ID(request_1, 8);
+    ANJ_UNIT_ASSERT_EQUAL(sizeof(request_1) - 1, mock.bytes_sent);
+    ANJ_UNIT_ASSERT_EQUAL_BYTES_SIZED(mock.send_data_buffer, request_1,
+                                      mock.bytes_sent);
+    anj_coap_downloader_step(&ctx);
+
+    mock_time_advance(anj_time_duration_new(2, ANJ_TIME_UNIT_S));
+    anj_coap_downloader_step(&ctx);
+    ASSERT_RETRY_SCHEDULED(ANJ_COAP_DOWNLOADER_STATUS_STARTING, 1);
+    WAIT_FOR_RETRY_AND_RESTART();
+
+    HANDLE_REQUEST(request_1, response_1);
+    HANDLE_REQUEST(request_2, response_2);
+    HANDLE_REQUEST(request_3, response_3);
+    FINAL_CHECK();
+}
+
 ANJ_UNIT_TEST(coap_downloader, msg_buffer_too_small) {
-    TEST_INIT_NO_RETRANSMISSION();
+    TEST_INIT_NO_RETRANSMISSION(0);
     START_DOWNLOAD(BASE_URI);
     // we don't have to provide bigger response, just set error code
     mock.call_result[ANJ_NET_FUN_RECV] = ANJ_NET_EMSGSIZE;
@@ -1190,6 +1345,48 @@ ANJ_UNIT_TEST(coap_downloader, termination_while_retrying) {
     ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 2);
 }
 
+// Test: an ETag mismatch during the initial attempt is not retried.
+// Block 0 is downloaded with ETag A2, but block 1 has ETag A3. The download
+// fails immediately without entering the retry flow.
+// Client downloader             | Network / Server
+// ------------------------------------------------
+// GET -------------------------->
+//                               <---- ACK 2.05 block2 0 more, ETag A2
+// GET block2 1 ---------------->
+//                               <---- ACK 2.05 block2 1 more, ETag A3
+// close connection
+// finish with ERR_ETAG_MISMATCH without retry
+ANJ_UNIT_TEST(coap_downloader, retry_with_etag_mismatch_before_first_retry) {
+    TEST_INIT_RETRY();
+    START_DOWNLOAD(BASE_URI);
+    HANDLE_REQUEST(request_1, response_1);
+    ANJ_UNIT_ASSERT_EQUAL(g_data_len, 16);
+    int connect_calls = mock.call_count[ANJ_NET_FUN_CONNECT];
+
+    HANDLE_REQUEST(request_2, response_2_etag_mismatch);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.status, ANJ_COAP_DOWNLOADER_STATUS_FINISHING);
+    ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 0);
+    ANJ_UNIT_ASSERT_EQUAL(g_data_len, 16);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.current_retry_attempts, 0);
+
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.status, ANJ_COAP_DOWNLOADER_STATUS_FAILED);
+    ANJ_UNIT_ASSERT_EQUAL(g_set_connection_status,
+                          ANJ_COAP_DOWNLOADER_STATUS_FINISHING);
+    ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 1);
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_EQUAL(g_set_connection_status,
+                          ANJ_COAP_DOWNLOADER_STATUS_FAILED);
+    ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 2);
+    ANJ_UNIT_ASSERT_EQUAL(anj_coap_downloader_get_error(&ctx),
+                          ANJ_COAP_DOWNLOADER_ERR_ETAG_MISMATCH);
+
+    mock_time_advance(anj_time_duration_new(10, ANJ_TIME_UNIT_S));
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.status, ANJ_COAP_DOWNLOADER_STATUS_FAILED);
+    ANJ_UNIT_ASSERT_EQUAL(mock.call_count[ANJ_NET_FUN_CONNECT], connect_calls);
+}
+
 // Test: retry is not continued when the resumed block has a different ETag.
 // Blocks 0 and 1 are downloaded with ETag A2. After a send failure, retry asks
 // for block 2, but the server responds with ETag A3, so already written data is
@@ -1373,8 +1570,6 @@ ANJ_UNIT_TEST(coap_downloader, non_final_block2_payload_too_short) {
                           ANJ_COAP_DOWNLOADER_ERR_INTERNAL);
 }
 
-// TODO: Should work after fixing a bug in EMB#5742:
-// https://gitlab.avsystem.com/iot/embedded/EMB/-/work_items/5742
 // Test: downloader handles a separate response.
 // The server first acknowledges the CON GET with an Empty ACK. The actual
 // content arrives later as a separate CON response, so the client must send an
@@ -1385,69 +1580,67 @@ ANJ_UNIT_TEST(coap_downloader, non_final_block2_payload_too_short) {
 //                               <---- Empty ACK
 //                               <---- CON 2.05 Content
 // Empty ACK ------------------->
-// ANJ_UNIT_TEST(coap_downloader, separate_response) {
-//     TEST_INIT();
-//     START_DOWNLOAD(BASE_URI);
-//
-//     mock.bytes_to_send = 500;
-//     g_callback_counter = 0;
-//     anj_coap_downloader_step(&ctx);
-//     COPY_TOKEN_AND_MSG_ID(request_1, 8);
-//     ANJ_UNIT_ASSERT_EQUAL(sizeof(request_1) - 1, mock.bytes_sent);
-//     ANJ_UNIT_ASSERT_EQUAL_BYTES_SIZED(mock.send_data_buffer, request_1,
-//                                       mock.bytes_sent);
-//
-//     COPY_MSG_ID(server_empty_ack);
-//     mock.bytes_to_recv = sizeof(server_empty_ack) - 1;
-//     mock.data_to_recv = (uint8_t *) server_empty_ack;
-//     mock.bytes_to_send = 0;
-//     anj_coap_downloader_step(&ctx);
-//     ANJ_UNIT_ASSERT_EQUAL(ctx.status,
-//     ANJ_COAP_DOWNLOADER_STATUS_DOWNLOADING);
-//     ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 0);
-//     ANJ_UNIT_ASSERT_EQUAL(g_data_len, 0);
-//
-//     uint16_t separate_mid =
-//             (uint16_t)
-//             (ctx.exchange_ctx.base_msg.coap_binding_data.message_id
-//                         + 1);
-//     COPY_TOKEN(separate_response_final, 8);
-//     SET_MSG_ID(separate_response_final, separate_mid);
-//     mock.bytes_to_recv = sizeof(separate_response_final) - 1;
-//     mock.data_to_recv = (uint8_t *) separate_response_final;
-//     // Force the required Empty ACK to be sent by the next step.
-//     mock.bytes_to_send = 0;
-//     mock.bytes_sent = 0;
-//     g_callback_counter = 0;
-//     anj_coap_downloader_step(&ctx);
-//     ANJ_UNIT_ASSERT_EQUAL(g_set_connection_status,
-//                           ANJ_COAP_DOWNLOADER_STATUS_DOWNLOADING);
-//     ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 1);
-//     ANJ_UNIT_ASSERT_EQUAL(g_data_len, 8);
-//     ANJ_UNIT_ASSERT_EQUAL_BYTES_SIZED(
-//             g_data, "\x51\x52\x53\x54\x55\x56\x57\x58", g_data_len);
-//
-//     char expected_empty_ack[] = "\x60"          // ACK, tkl 0
-//                                 "\x00\x00\x00"; // empty msg
-//     SET_MSG_ID(expected_empty_ack, separate_mid);
-//     mock.bytes_to_send = 500;
-//     g_callback_counter = 0;
-//     anj_coap_downloader_step(&ctx);
-//     ANJ_UNIT_ASSERT_EQUAL(sizeof(expected_empty_ack) - 1, mock.bytes_sent);
-//     ANJ_UNIT_ASSERT_EQUAL_BYTES_SIZED(
-//             mock.send_data_buffer, expected_empty_ack, mock.bytes_sent);
-//     ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 0);
-//
-//     anj_coap_downloader_step(&ctx);
-//     ANJ_UNIT_ASSERT_EQUAL(g_set_connection_status,
-//                           ANJ_COAP_DOWNLOADER_STATUS_FINISHING);
-//     ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 1);
-//     anj_coap_downloader_step(&ctx);
-//     ANJ_UNIT_ASSERT_EQUAL(g_set_connection_status,
-//                           ANJ_COAP_DOWNLOADER_STATUS_FINISHED);
-//     ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 2);
-//     ANJ_UNIT_ASSERT_EQUAL(anj_coap_downloader_get_error(&ctx), 0);
-// }
+ANJ_UNIT_TEST(coap_downloader, separate_response) {
+    TEST_INIT();
+    START_DOWNLOAD(BASE_URI);
+
+    mock.bytes_to_send = 500;
+    g_callback_counter = 0;
+    anj_coap_downloader_step(&ctx);
+    COPY_TOKEN_AND_MSG_ID(request_1, 8);
+    ANJ_UNIT_ASSERT_EQUAL(sizeof(request_1) - 1, mock.bytes_sent);
+    ANJ_UNIT_ASSERT_EQUAL_BYTES_SIZED(mock.send_data_buffer, request_1,
+                                      mock.bytes_sent);
+
+    COPY_MSG_ID(server_empty_ack);
+    mock.bytes_to_recv = sizeof(server_empty_ack) - 1;
+    mock.data_to_recv = (uint8_t *) server_empty_ack;
+    mock.bytes_to_send = 0;
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.status, ANJ_COAP_DOWNLOADER_STATUS_DOWNLOADING);
+    ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 0);
+    ANJ_UNIT_ASSERT_EQUAL(g_data_len, 0);
+
+    uint16_t separate_mid =
+            (uint16_t) (ctx.exchange_ctx.base_msg.coap_binding_data.message_id
+                        + 1);
+    COPY_TOKEN(separate_response_final, 8);
+    SET_MSG_ID(separate_response_final, separate_mid);
+    mock.bytes_to_recv = sizeof(separate_response_final) - 1;
+    mock.data_to_recv = (uint8_t *) separate_response_final;
+    // Force the required Empty ACK to be sent by the next step.
+    mock.bytes_to_send = 0;
+    mock.bytes_sent = 0;
+    g_callback_counter = 0;
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_EQUAL(g_set_connection_status,
+                          ANJ_COAP_DOWNLOADER_STATUS_DOWNLOADING);
+    ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 1);
+    ANJ_UNIT_ASSERT_EQUAL(g_data_len, 8);
+    ANJ_UNIT_ASSERT_EQUAL_BYTES_SIZED(
+            g_data, "\x51\x52\x53\x54\x55\x56\x57\x58", g_data_len);
+
+    char expected_empty_ack[] = "\x60"          // ACK, tkl 0
+                                "\x00\x00\x00"; // empty msg
+    SET_MSG_ID(expected_empty_ack, separate_mid);
+    mock.bytes_to_send = 500;
+    g_callback_counter = 0;
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_EQUAL(sizeof(expected_empty_ack) - 1, mock.bytes_sent);
+    ANJ_UNIT_ASSERT_EQUAL_BYTES_SIZED(mock.send_data_buffer, expected_empty_ack,
+                                      mock.bytes_sent);
+    ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 0);
+
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_EQUAL(g_set_connection_status,
+                          ANJ_COAP_DOWNLOADER_STATUS_FINISHING);
+    ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 1);
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_EQUAL(g_set_connection_status,
+                          ANJ_COAP_DOWNLOADER_STATUS_FINISHED);
+    ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 2);
+    ANJ_UNIT_ASSERT_EQUAL(anj_coap_downloader_get_error(&ctx), 0);
+}
 
 // Test: downloader handles separate response for the first Block2 response and
 // then continues the remaining block transfer.
@@ -1534,6 +1727,54 @@ ANJ_UNIT_TEST(coap_downloader, separate_response_with_block_transfer) {
     FINAL_CHECK();
 }
 
+#define PREPARE_PENDING_EMPTY_ACK(Action, Separate_mid, Next_block)         \
+    do {                                                                    \
+        START_DOWNLOAD(BASE_URI);                                           \
+                                                                            \
+        mock.bytes_to_send = 500;                                           \
+        anj_coap_downloader_step(&ctx);                                     \
+        COPY_TOKEN_AND_MSG_ID(request_1, 8);                                \
+        ANJ_UNIT_ASSERT_EQUAL(sizeof(request_1) - 1, mock.bytes_sent);      \
+        ANJ_UNIT_ASSERT_EQUAL_BYTES_SIZED(mock.send_data_buffer, request_1, \
+                                          mock.bytes_sent);                 \
+                                                                            \
+        COPY_MSG_ID(server_empty_ack);                                      \
+        mock.bytes_to_recv = sizeof(server_empty_ack) - 1;                  \
+        mock.data_to_recv = (uint8_t *) server_empty_ack;                   \
+        mock.bytes_to_send = 0;                                             \
+        anj_coap_downloader_step(&ctx);                                     \
+                                                                            \
+        (Separate_mid) = (uint16_t) (ctx.exchange_ctx.base_msg              \
+                                             .coap_binding_data.message_id  \
+                                     + 1);                                  \
+        COPY_TOKEN(separate_response_1, 8);                                 \
+        SET_MSG_ID(separate_response_1, Separate_mid);                      \
+        mock.bytes_to_recv = sizeof(separate_response_1) - 1;               \
+        mock.data_to_recv = (uint8_t *) separate_response_1;                \
+        mock.bytes_sent = 0;                                                \
+        g_data_callback_action = (Action);                                  \
+        anj_coap_downloader_step(&ctx);                                     \
+                                                                            \
+        ANJ_UNIT_ASSERT_SUCCESS(g_data_callback_action_result);             \
+        ANJ_UNIT_ASSERT_EQUAL(ctx.status,                                   \
+                              ANJ_COAP_DOWNLOADER_STATUS_FINISHING);        \
+        ANJ_UNIT_ASSERT_EQUAL(ctx.next_block2_number, Next_block);          \
+        ANJ_UNIT_ASSERT_EQUAL(g_data_len, 16);                              \
+        ANJ_UNIT_ASSERT_TRUE(ctx.pending_empty_ack);                        \
+        ANJ_UNIT_ASSERT_EQUAL(mock.call_count[ANJ_NET_FUN_SEND], 1);        \
+    } while (0)
+
+#define ASSERT_EMPTY_ACK_SENT(Separate_mid)                                   \
+    do {                                                                      \
+        char expected_empty_ack_[] = "\x60"          /* ACK, tkl 0 */         \
+                                     "\x00\x00\x00"; /* empty msg */          \
+        SET_MSG_ID(expected_empty_ack_, Separate_mid);                        \
+        ANJ_UNIT_ASSERT_EQUAL(sizeof(expected_empty_ack_) - 1,                \
+                              mock.bytes_sent);                               \
+        ANJ_UNIT_ASSERT_EQUAL_BYTES_SIZED(                                    \
+                mock.send_data_buffer, expected_empty_ack_, mock.bytes_sent); \
+    } while (0)
+
 // Test: suspension from a data callback handling a separate response is
 // deferred until exchange processing returns. The next Block2 request is not
 // sent, while resume continues from the committed block.
@@ -1543,7 +1784,7 @@ ANJ_UNIT_TEST(coap_downloader, separate_response_with_block_transfer) {
 //                               <---- Empty ACK
 //                               <---- CON 2.05 block2 0 more
 // suspend from data callback
-// TODO: Empty ACK -------------->
+// Empty ACK -------------->
 // close connection
 // resume download
 // GET block2 1 ---------------->
@@ -1552,46 +1793,15 @@ ANJ_UNIT_TEST(coap_downloader, separate_response_with_block_transfer) {
 //                               <---- ACK 2.05 block2 2
 ANJ_UNIT_TEST(coap_downloader, suspend_from_separate_response_callback) {
     TEST_INIT();
-    START_DOWNLOAD(BASE_URI);
+    uint16_t separate_mid;
+    PREPARE_PENDING_EMPTY_ACK(DATA_CALLBACK_ACTION_SUSPEND, separate_mid, 1);
 
+    // The separate CON response should be acknowledged before suspension
+    // cleanup.
     mock.bytes_to_send = 500;
     anj_coap_downloader_step(&ctx);
-    COPY_TOKEN_AND_MSG_ID(request_1, 8);
-
-    COPY_MSG_ID(server_empty_ack);
-    mock.bytes_to_recv = sizeof(server_empty_ack) - 1;
-    mock.data_to_recv = (uint8_t *) server_empty_ack;
-    mock.bytes_to_send = 0;
-    anj_coap_downloader_step(&ctx);
-
-    uint16_t separate_mid =
-            (uint16_t) (ctx.exchange_ctx.base_msg.coap_binding_data.message_id
-                        + 1);
-    COPY_TOKEN(separate_response_1, 8);
-    SET_MSG_ID(separate_response_1, separate_mid);
-    mock.bytes_to_recv = sizeof(separate_response_1) - 1;
-    mock.data_to_recv = (uint8_t *) separate_response_1;
-    mock.bytes_sent = 0;
-    g_data_callback_action = DATA_CALLBACK_ACTION_SUSPEND;
-    anj_coap_downloader_step(&ctx);
-
-    ANJ_UNIT_ASSERT_SUCCESS(g_data_callback_action_result);
-    ANJ_UNIT_ASSERT_EQUAL(ctx.status, ANJ_COAP_DOWNLOADER_STATUS_FINISHING);
-    ANJ_UNIT_ASSERT_EQUAL(ctx.next_block2_number, 1);
-    ANJ_UNIT_ASSERT_EQUAL(g_data_len, 16);
-
-    // // TODO: Should work after fixing a bug in EMB#5742:
-    // https://gitlab.avsystem.com/iot/embedded/EMB/-/work_items/5742.
-    // The separate CON response should be acknowledged before suspension
-    // cleanup. This block currently fails because no Empty ACK is sent. char
-    // expected_empty_ack[] = "\x60"          // ACK, tkl 0
-    //                             "\x00\x00\x00"; // empty msg
-    // SET_MSG_ID(expected_empty_ack, separate_mid);
-    // mock.bytes_to_send = 500;
-    // anj_coap_downloader_step(&ctx);
-    // ANJ_UNIT_ASSERT_EQUAL(sizeof(expected_empty_ack) - 1, mock.bytes_sent);
-    // ANJ_UNIT_ASSERT_EQUAL_BYTES_SIZED(
-    //         mock.send_data_buffer, expected_empty_ack, mock.bytes_sent);
+    ASSERT_EMPTY_ACK_SENT(separate_mid);
+    ANJ_UNIT_ASSERT_FALSE(ctx.pending_empty_ack);
 
     COMPLETE_SUSPEND();
     RESUME_DOWNLOAD();
@@ -1599,6 +1809,107 @@ ANJ_UNIT_TEST(coap_downloader, suspend_from_separate_response_callback) {
     HANDLE_REQUEST(request_3, response_3);
     FINAL_CHECK();
 }
+
+// Test: a temporarily blocked Empty ACK send keeps suspension cleanup pending.
+// Once the network becomes writable, the ACK is sent and suspension completes.
+ANJ_UNIT_TEST(coap_downloader,
+              suspend_from_separate_response_callback_ack_send_inprogress) {
+    TEST_INIT();
+    uint16_t separate_mid;
+    PREPARE_PENDING_EMPTY_ACK(DATA_CALLBACK_ACTION_SUSPEND, separate_mid, 1);
+
+    mock.call_result[ANJ_NET_FUN_SEND] = ANJ_NET_EINPROGRESS;
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_TRUE(ctx.pending_empty_ack);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.status, ANJ_COAP_DOWNLOADER_STATUS_FINISHING);
+    ANJ_UNIT_ASSERT_EQUAL(mock.bytes_sent, 0);
+    ANJ_UNIT_ASSERT_EQUAL(mock.call_count[ANJ_NET_FUN_SEND], 2);
+
+    mock.call_result[ANJ_NET_FUN_SEND] = ANJ_NET_OK;
+    mock.bytes_to_send = 500;
+    anj_coap_downloader_step(&ctx);
+    ASSERT_EMPTY_ACK_SENT(separate_mid);
+    ANJ_UNIT_ASSERT_FALSE(ctx.pending_empty_ack);
+    ANJ_UNIT_ASSERT_EQUAL(mock.call_count[ANJ_NET_FUN_SEND], 3);
+
+    COMPLETE_SUSPEND();
+}
+
+// Test: an Empty ACK send failure does not leave suspension cleanup stuck. The
+// retained Block2 progress can still be resumed after the connection closes.
+ANJ_UNIT_TEST(coap_downloader,
+              suspend_from_separate_response_callback_ack_send_failure) {
+    TEST_INIT();
+    uint16_t separate_mid;
+    PREPARE_PENDING_EMPTY_ACK(DATA_CALLBACK_ACTION_SUSPEND, separate_mid, 1);
+
+    net_api_mock_force_send_failure();
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_FALSE(ctx.pending_empty_ack);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.error_code, ANJ_COAP_DOWNLOADER_ERR_NETWORK);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.status, ANJ_COAP_DOWNLOADER_STATUS_FINISHING);
+    ANJ_UNIT_ASSERT_TRUE(_anj_exchange_ongoing_exchange(&ctx.exchange_ctx));
+
+    COMPLETE_SUSPEND();
+    RESUME_DOWNLOAD();
+    HANDLE_REQUEST(request_2, response_2);
+    HANDLE_REQUEST(request_3, response_3);
+    FINAL_CHECK();
+}
+
+// Test: a pending Empty ACK is abandoned when its send-confirmation timeout
+// expires, allowing suspension cleanup to complete without further sends.
+ANJ_UNIT_TEST(coap_downloader,
+              suspend_from_separate_response_callback_ack_send_timeout) {
+    TEST_INIT();
+    uint16_t separate_mid;
+    PREPARE_PENDING_EMPTY_ACK(DATA_CALLBACK_ACTION_SUSPEND, separate_mid, 1);
+
+    mock.call_result[ANJ_NET_FUN_SEND] = ANJ_NET_EINPROGRESS;
+    mock_time_advance(anj_time_duration_new(3, ANJ_TIME_UNIT_S));
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_FALSE(ctx.pending_empty_ack);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.error_code, ANJ_COAP_DOWNLOADER_ERR_TIMEOUT);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.status, ANJ_COAP_DOWNLOADER_STATUS_FINISHING);
+    ANJ_UNIT_ASSERT_FALSE(_anj_exchange_ongoing_exchange(&ctx.exchange_ctx));
+
+    mock.call_result[ANJ_NET_FUN_SEND] = ANJ_NET_OK;
+    COMPLETE_SUSPEND();
+}
+
+// Test: termination requested from a separate-response data callback still
+// acknowledges the CON response, but never sends the prepared next request.
+ANJ_UNIT_TEST(coap_downloader, terminate_from_separate_response_callback) {
+    TEST_INIT();
+    uint16_t separate_mid;
+    PREPARE_PENDING_EMPTY_ACK(DATA_CALLBACK_ACTION_TERMINATE, separate_mid, 0);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.error_code, ANJ_COAP_DOWNLOADER_ERR_TERMINATED);
+
+    mock.bytes_to_send = 500;
+    anj_coap_downloader_step(&ctx);
+    ASSERT_EMPTY_ACK_SENT(separate_mid);
+    ANJ_UNIT_ASSERT_FALSE(ctx.pending_empty_ack);
+    ANJ_UNIT_ASSERT_TRUE(_anj_exchange_ongoing_exchange(&ctx.exchange_ctx));
+    ANJ_UNIT_ASSERT_EQUAL(mock.call_count[ANJ_NET_FUN_SEND], 2);
+
+    g_callback_counter = 0;
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.status, ANJ_COAP_DOWNLOADER_STATUS_FAILED);
+    ANJ_UNIT_ASSERT_EQUAL(g_set_connection_status,
+                          ANJ_COAP_DOWNLOADER_STATUS_FINISHING);
+    ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 1);
+    ANJ_UNIT_ASSERT_FALSE(_anj_exchange_ongoing_exchange(&ctx.exchange_ctx));
+    ANJ_UNIT_ASSERT_EQUAL(mock.call_count[ANJ_NET_FUN_SEND], 2);
+
+    anj_coap_downloader_step(&ctx);
+    ANJ_UNIT_ASSERT_EQUAL(g_set_connection_status,
+                          ANJ_COAP_DOWNLOADER_STATUS_FAILED);
+    ANJ_UNIT_ASSERT_EQUAL(g_callback_counter, 2);
+    ANJ_UNIT_ASSERT_EQUAL(ctx.error_code, ANJ_COAP_DOWNLOADER_ERR_TERMINATED);
+}
+
+#undef ASSERT_EMPTY_ACK_SENT
+#undef PREPARE_PENDING_EMPTY_ACK
 
 // Test: retry attempt counter is reset after any payload is successfully
 // written.

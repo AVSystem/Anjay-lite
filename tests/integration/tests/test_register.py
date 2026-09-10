@@ -9,8 +9,7 @@ import time
 
 import pytest
 
-import certs
-
+from helpers import certs, lwm2m_ops, servers
 from framework_tools.lwm2m.server import Lwm2mServer, coap
 from framework_tools.lwm2m.coap.transport import Transport
 from framework_tools.lwm2m.coap.content_format import ContentFormat
@@ -29,9 +28,6 @@ SECURITY_MODE_NOSEC = 3
 def _make_nosec_server():
     return Lwm2mServer(coap.Server(transport=Transport.UDP))
 
-def _server_uri(server):
-    return f"coap://127.0.0.1:{server.get_listen_port()}"
-
 def _init_app_nosec_server(app,
                            server,
                            endpoint=ENDPOINT,
@@ -42,7 +38,7 @@ def _init_app_nosec_server(app,
     config = {
         "endpoint": endpoint,
         "servers": [{
-            "uri": _server_uri(server),
+            "uri": servers.get_server_uri(server),
             "security": {
                 "kind": "nosec"
             },
@@ -59,45 +55,6 @@ def _init_app_nosec_server(app,
         config["queue_mode_timeout_s"] = queue_mode_timeout_s
 
     assert app.rpc.call("init", config) == 0
-
-
-def _handle_register(server,
-                     endpoint=ENDPOINT,
-                     lifetime=LIFETIME,
-                     accept_register=True,
-                     timeout_s=None,
-                     queue_mode=False):
-    queue_mode_query = "&Q" if queue_mode else ""
-    expected = msgs.Lwm2mRegister(
-        f"/rd?ep={endpoint}&lt={lifetime}&lwm2m=1.2&b=U"
-        f"{queue_mode_query}")
-    pkt = server.recv(
-        timeout_s=timeout_s) if timeout_s is not None else server.recv()
-    utils.assert_msg_equal(expected, pkt)
-    assert pkt.content is not None
-    if accept_register:
-        server.send(
-            msgs.Lwm2mCreated.matching(pkt)(
-                location=f"/rd/{endpoint}"))
-    return pkt
-
-def _handle_deregister(server, endpoint=ENDPOINT):
-    expected = msgs.Lwm2mDeregister(f"/rd/{endpoint}")
-    pkt = server.recv()
-    utils.assert_msg_equal(expected, pkt)
-    server.send(msgs.Lwm2mDeleted.matching(pkt)())
-    return pkt
-
-
-def _handle_update(server, endpoint=ENDPOINT, query=None, content=b""):
-    expected = msgs.Lwm2mUpdate(
-        path=f"/rd/{endpoint}",
-        content=content,
-        query=query or [])
-    pkt = server.recv()
-    utils.assert_msg_equal(expected, pkt)
-    server.send(msgs.Lwm2mChanged.matching(pkt)())
-    return pkt
 
 
 def _send_confirmable_separate_response(server, request, response):
@@ -148,7 +105,7 @@ def test_register_recovers_from_temporary_packet_loss(app_spawner):
                 "max_retransmit": 2,
             })
 
-        first_register = _handle_register(server, accept_register=False)
+        first_register = lwm2m_ops.handle_register(server, response_code=None)
         retransmission = server.recv(timeout_s=2)
         utils.assert_msg_equal(first_register, retransmission)
         server.send(
@@ -161,20 +118,13 @@ def test_register_disable_client(app_spawner):
 
     with app_spawner.spawn_app() as app:
         _init_app_nosec_server(app, server)
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
-        write = msgs.Lwm2mWrite(
-            "/1/0/5", format=ContentFormat.TEXT_PLAIN, content=b"120")
-        server.send(write)
-        utils.assert_msg_equal(
-            msgs.Lwm2mChanged.matching(write)(), server.recv())
+        lwm2m_ops.write(server, "/1/0/5", b"120")
 
-        trigger = msgs.Lwm2mExecute("/1/0/4")
-        server.send(trigger)
-        pkt = server.recv()
-        utils.assert_msg_equal(msgs.Lwm2mChanged.matching(trigger)(), pkt)
+        lwm2m_ops.execute(server, "/1/0/4")
 
-        _handle_deregister(server)
+        lwm2m_ops.handle_deregister(server)
 
         server.reset()
         app.rpc.call("add_monotonic_time_offset", 100*1000)
@@ -185,14 +135,14 @@ def test_register_disable_client(app_spawner):
 
         app.rpc.call("add_monotonic_time_offset", 20*1000)
 
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 def test_register_change_lifetime(app_spawner):
     server = _make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_app_nosec_server(app, server, lifetime=20)
-        _handle_register(server, lifetime=20)
+        lwm2m_ops.handle_register(server, lifetime=20)
 
         app.rpc.call("add_monotonic_time_offset", 5*1000)
 
@@ -202,15 +152,11 @@ def test_register_change_lifetime(app_spawner):
 
         app.rpc.call("add_monotonic_time_offset", 6*1000)
 
-        _handle_update(server)
+        lwm2m_ops.handle_update(server)
 
-        write = msgs.Lwm2mWrite(
-            "/1/0/1", format=ContentFormat.TEXT_PLAIN, content=b"50")
-        server.send(write)
-        utils.assert_msg_equal(
-            msgs.Lwm2mChanged.matching(write)(), server.recv())
+        lwm2m_ops.write(server, "/1/0/1", b"50")
 
-        _handle_update(server, query=["lt=50"])
+        lwm2m_ops.handle_update(server, query=["lt=50"])
 
         app.rpc.call("add_monotonic_time_offset", 20*1000)
 
@@ -220,7 +166,7 @@ def test_register_change_lifetime(app_spawner):
 
         app.rpc.call("add_monotonic_time_offset", 5*1000)
 
-        _handle_update(server)
+        lwm2m_ops.handle_update(server)
 
 
 def test_register_user_suspend_and_early_restart(app_spawner):
@@ -228,10 +174,10 @@ def test_register_user_suspend_and_early_restart(app_spawner):
 
     with app_spawner.spawn_app() as app:
         _init_app_nosec_server(app, server)
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
         assert app.rpc.call("disable_server", 60) == 0
-        _handle_deregister(server)
+        lwm2m_ops.handle_deregister(server)
         _wait_for_conn_status(app, utils.ConnStatus.SUSPENDED)
 
         server.reset()
@@ -239,7 +185,7 @@ def test_register_user_suspend_and_early_restart(app_spawner):
             server.recv(timeout_s=0.5)
 
         assert app.rpc.call("restart_client") == 0
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 
 def test_update_contains_changed_data_model(app_spawner):
@@ -247,7 +193,7 @@ def test_update_contains_changed_data_model(app_spawner):
 
     with app_spawner.spawn_app() as app:
         _init_app_nosec_server(app, server)
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
         assert app.rpc.call("remove_test_object") == 0
 
@@ -264,7 +210,7 @@ def test_update_contains_changed_data_model(app_spawner):
 
         # Once acknowledged, a forced Update no longer needs to carry the model.
         app.rpc.call("send_update")
-        _handle_update(server)
+        lwm2m_ops.handle_update(server)
 
 
 def test_queue_mode_exits_for_update(app_spawner):
@@ -273,11 +219,11 @@ def test_queue_mode_exits_for_update(app_spawner):
     with app_spawner.spawn_app() as app:
         _init_app_nosec_server(
             app, server, queue_mode=True, queue_mode_timeout_s=5)
-        _handle_register(server, queue_mode=True)
+        lwm2m_ops.handle_register(server, queue_mode=True)
         _enter_queue_mode(app)
 
         app.rpc.call("send_update")
-        _handle_update(server)
+        lwm2m_ops.handle_update(server)
         _wait_for_conn_status(app, utils.ConnStatus.REGISTERED)
 
 
@@ -287,12 +233,11 @@ def test_queue_mode_exits_for_send(app_spawner):
     with app_spawner.spawn_app() as app:
         _init_app_nosec_server(
             app, server, queue_mode=True, queue_mode_timeout_s=5)
-        _handle_register(server, queue_mode=True)
+        lwm2m_ops.handle_register(server, queue_mode=True)
         _enter_queue_mode(app)
 
         assert _send_lifetime(app) == 0
-        send = server.recv()
-        utils.assert_msg_equal(msgs.Lwm2mSend(), send)
+        send = lwm2m_ops.handle_send(server, response_code=None)
         records = CBOR.parse(send.content)
         assert records == [{
             SenmlLabel.BASE_NAME: "/1/0/1",
@@ -308,7 +253,7 @@ def test_queue_mode_exits_for_notification(app_spawner):
     with app_spawner.spawn_app() as app:
         _init_app_nosec_server(
             app, server, queue_mode=True, queue_mode_timeout_s=5)
-        _handle_register(server, queue_mode=True)
+        lwm2m_ops.handle_register(server, queue_mode=True)
 
         observe = msgs.Lwm2mObserve("/1234/0/0")
         server.send(observe)

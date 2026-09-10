@@ -7,10 +7,9 @@
 
 import time
 
-import certs
+from helpers import app_init, bootstrap, certs, lwm2m_ops, servers
 
-from framework_tools.lwm2m.server import Lwm2mServer, coap
-from framework_tools.lwm2m.coap.transport import Transport
+from framework_tools.lwm2m.server import coap
 from framework_tools.lwm2m.coap.content_format import ContentFormat
 from framework_tools.lwm2m.senml_cbor import CBOR, SenmlLabel
 import framework_tools.lwm2m.messages as msgs
@@ -30,73 +29,36 @@ SECURITY_MODE_NOSEC = 3
 SECURITY_MODE_CERTIFICATE = 2
 SECURITY_MODE_PSK = 0
 
-def _make_nosec_server():
-    return Lwm2mServer(coap.Server(transport=Transport.UDP))
-
-
-def _server_uri(server):
-    return f"coap://127.0.0.1:{server.get_listen_port()}"
-
 
 def _init_app_with_bootstrap_nosec_server(app,
                                           bootstrap_server,
                                           endpoint=ENDPOINT,
                                           bootstrap_config=None,
                                           udp_tx_params=None):
-    config = {
-        "endpoint": endpoint,
-        "servers": [{
-            "uri": _server_uri(bootstrap_server),
-            "security": {
-                "kind": "nosec"
-            },
-            "bootstrap": True
-        }]
-    }
-    if bootstrap_config is not None:
-        config["bootstrap_config"] = bootstrap_config
-    if udp_tx_params is not None:
-        config["udp_tx_params"] = udp_tx_params
-
-    assert app.rpc.call("init", config) == 0
-
-
-def _handle_bootstrap_request(server,
-                              endpoint=ENDPOINT,
-                              send_response=True):
-    expected = msgs.Lwm2mRequestBootstrap(
-        endpoint_name=endpoint,
-        preferred_content_format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR)
-    pkt = server.recv()
-    utils.assert_msg_equal(expected, pkt)
-    if send_response:
-        server.send(msgs.Lwm2mChanged.matching(pkt)())
-    return pkt
+    app_init.init_app_with_nosec_server(
+        app,
+        bootstrap_server,
+        endpoint=endpoint,
+        bootstrap_server=True,
+        bootstrap_config=bootstrap_config,
+        udp_tx_params=udp_tx_params)
 
 
 def _send_bootstrap_write_and_expect_changed(server, path, payload):
-    write = msgs.Lwm2mWrite(
+    return lwm2m_ops.write(
+        server,
         path,
-        format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR,
-        content=payload)
-    server.send(write)
-    pkt = server.recv()
-    utils.assert_msg_equal(msgs.Lwm2mChanged.matching(write)(), pkt)
-    return pkt
+        payload,
+        format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR)
 
 
 def _send_bootstrap_write_and_expect_bad_request(server, path, payload):
-    write = msgs.Lwm2mWrite(
+    return lwm2m_ops.write(
+        server,
         path,
+        payload,
         format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR,
-        content=payload)
-    server.send(write)
-    pkt = server.recv()
-    utils.assert_msg_equal(
-        msgs.Lwm2mErrorResponse.matching(write)(
-            code=coap.Code.RES_BAD_REQUEST),
-        pkt)
-    return pkt
+        error_code=coap.Code.RES_BAD_REQUEST)
 
 
 def _provision_regular_nosec_server_via_bootstrap(bootstrap_server,
@@ -107,7 +69,7 @@ def _provision_regular_nosec_server_via_bootstrap(bootstrap_server,
                                                   lifetime=LIFETIME):
     security_payload = CBOR.serialize([
         {SenmlLabel.NAME: f"/0/{security_iid}/0",
-         SenmlLabel.STRING: _server_uri(regular_server)},
+         SenmlLabel.STRING: servers.get_server_uri(regular_server)},
         {SenmlLabel.NAME: f"/0/{security_iid}/1", SenmlLabel.BOOL: False},
         {SenmlLabel.NAME: f"/0/{security_iid}/2", SenmlLabel.VALUE: SECURITY_MODE_NOSEC},
         {SenmlLabel.NAME: f"/0/{security_iid}/10", SenmlLabel.VALUE: ssid}
@@ -130,45 +92,12 @@ def _provision_bootstrap_nosec_server_via_bootstrap(bootstrap_server,
                                                     security_iid=0):
     security_payload = CBOR.serialize([
         {SenmlLabel.NAME: f"/0/{security_iid}/0",
-         SenmlLabel.STRING: _server_uri(new_bootstrap_server)},
+         SenmlLabel.STRING: servers.get_server_uri(new_bootstrap_server)},
         {SenmlLabel.NAME: f"/0/{security_iid}/1", SenmlLabel.BOOL: True},
         {SenmlLabel.NAME: f"/0/{security_iid}/2", SenmlLabel.VALUE: SECURITY_MODE_NOSEC}
     ])
     _send_bootstrap_write_and_expect_changed(
         bootstrap_server, f"/0/{security_iid}", security_payload)
-
-
-def _finish_bootstrap(server, expected_code=coap.Code.RES_CHANGED):
-    finish = msgs.Lwm2mBootstrapFinish()
-    server.send(finish)
-    pkt = server.recv()
-
-    if expected_code == coap.Code.RES_CHANGED:
-        expected = msgs.Lwm2mChanged.matching(finish)()
-    else:
-        expected = msgs.Lwm2mErrorResponse.matching(finish)(
-            code=expected_code)
-
-    utils.assert_msg_equal(expected, pkt)
-    return pkt
-
-
-def _handle_register(server,
-                     endpoint=ENDPOINT,
-                     lifetime=LIFETIME,
-                     accept_register=True,
-                     timeout_s=None):
-    expected = msgs.Lwm2mRegister(
-        f"/rd?ep={endpoint}&lt={lifetime}&lwm2m=1.2&b=U")
-    pkt = server.recv(
-        timeout_s=timeout_s) if timeout_s is not None else server.recv()
-    utils.assert_msg_equal(expected, pkt)
-    assert pkt.content is not None
-    if accept_register:
-        server.send(
-            msgs.Lwm2mCreated.matching(pkt)(
-                location=f"/rd/{endpoint}"))
-    return pkt
 
 
 def _send_confirmable_separate_response(server, request, response):
@@ -182,50 +111,38 @@ def _send_confirmable_separate_response(server, request, response):
         msgs.Lwm2mEmpty.matching(response)(), server.recv())
 
 
-def _handle_deregister(server, endpoint=ENDPOINT):
-    expected = msgs.Lwm2mDeregister(f"/rd/{endpoint}")
-    pkt = server.recv()
-    utils.assert_msg_equal(expected, pkt)
-    server.send(msgs.Lwm2mDeleted.matching(pkt)())
-    return pkt
-
-
 def _trigger_bootstrap_request(server):
-    trigger = msgs.Lwm2mExecute("/1/0/9")
-    server.send(trigger)
-    pkt = server.recv()
-    utils.assert_msg_equal(msgs.Lwm2mChanged.matching(trigger)(), pkt)
-    return pkt
+    return lwm2m_ops.execute(server, "/1/0/9")
 
 
 def _complete_bootstrap_and_register_to_nosec_server(bootstrap_server, regular_server):
     _provision_regular_nosec_server_via_bootstrap(
         bootstrap_server, regular_server)
-    _finish_bootstrap(bootstrap_server)
-    _handle_register(regular_server)
+    bootstrap.finish(bootstrap_server)
+    lwm2m_ops.handle_register(regular_server)
 
 
 def test_bootstrap_nosec_with_nosec_registration(app_spawner):
-    bootstrap_server = _make_nosec_server()
-    regular_server = _make_nosec_server()
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_nosec_server(app, bootstrap_server)
 
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _complete_bootstrap_and_register_to_nosec_server(bootstrap_server, regular_server)
 
 
 def test_bootstrap_and_registration_with_confirmable_separate_responses(
         app_spawner):
-    bootstrap_server = _make_nosec_server()
-    regular_server = _make_nosec_server()
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_nosec_server(app, bootstrap_server)
 
-        bootstrap_request = _handle_bootstrap_request(
-            bootstrap_server, send_response=False)
+        bootstrap_request = bootstrap.handle_request(
+            bootstrap_server, response_code=None)
         _send_confirmable_separate_response(
             bootstrap_server,
             bootstrap_request,
@@ -233,9 +150,9 @@ def test_bootstrap_and_registration_with_confirmable_separate_responses(
 
         _provision_regular_nosec_server_via_bootstrap(
             bootstrap_server, regular_server)
-        _finish_bootstrap(bootstrap_server)
+        bootstrap.finish(bootstrap_server)
 
-        register = _handle_register(regular_server, accept_register=False)
+        register = lwm2m_ops.handle_register(regular_server, response_code=None)
         _send_confirmable_separate_response(
             regular_server,
             register,
@@ -245,8 +162,8 @@ def test_bootstrap_and_registration_with_confirmable_separate_responses(
 
 def test_bootstrap_and_registration_recover_from_temporary_packet_loss(
         app_spawner):
-    bootstrap_server = _make_nosec_server()
-    regular_server = _make_nosec_server()
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_nosec_server(
@@ -258,8 +175,8 @@ def test_bootstrap_and_registration_recover_from_temporary_packet_loss(
                 "max_retransmit": 2,
             })
 
-        first_bootstrap_request = _handle_bootstrap_request(
-            bootstrap_server, send_response=False)
+        first_bootstrap_request = bootstrap.handle_request(
+            bootstrap_server, response_code=None)
         bootstrap_retransmission = bootstrap_server.recv(timeout_s=2)
         utils.assert_msg_equal(
             first_bootstrap_request, bootstrap_retransmission)
@@ -268,10 +185,10 @@ def test_bootstrap_and_registration_recover_from_temporary_packet_loss(
 
         _provision_regular_nosec_server_via_bootstrap(
             bootstrap_server, regular_server)
-        _finish_bootstrap(bootstrap_server)
+        bootstrap.finish(bootstrap_server)
 
-        first_register = _handle_register(
-            regular_server, accept_register=False)
+        first_register = lwm2m_ops.handle_register(
+            regular_server, response_code=None)
         register_retransmission = regular_server.recv(timeout_s=2)
         utils.assert_msg_equal(first_register, register_retransmission)
         regular_server.send(
@@ -280,26 +197,18 @@ def test_bootstrap_and_registration_recover_from_temporary_packet_loss(
 
 
 def _send_bootstrap_write_text_and_expect_changed(server, path, content):
-    write = msgs.Lwm2mWrite(
-        path,
-        format=ContentFormat.TEXT_PLAIN,
-        content=content
-    )
-    server.send(write)
-    pkt = server.recv()
-    utils.assert_msg_equal(msgs.Lwm2mChanged.matching(write)(), pkt)
-    return pkt
+    return lwm2m_ops.write(server, path, content)
 
 
 def test_bootstrap_with_failed_write_that_does_not_abort_whole_operation(
         app_spawner):
-    bootstrap_server = _make_nosec_server()
-    regular_server = _make_nosec_server()
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_nosec_server(app, bootstrap_server)
 
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
 
         # A malformed Bootstrap Write shall fail, but it must not abort the
         # whole Bootstrap transaction. Valid Writes and Bootstrap Finish that
@@ -311,8 +220,8 @@ def test_bootstrap_with_failed_write_that_does_not_abort_whole_operation(
 
 
 def test_bootstrap_without_finish_times_out_and_failure(app_spawner):
-    bootstrap_server = _make_nosec_server()
-    regular_server = _make_nosec_server()
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_nosec_server(
@@ -324,7 +233,7 @@ def test_bootstrap_without_finish_times_out_and_failure(app_spawner):
                 "bootstrap_timeout_s": 2
             })
 
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _provision_regular_nosec_server_via_bootstrap(
             bootstrap_server, regular_server)
 
@@ -335,8 +244,8 @@ def test_bootstrap_without_finish_times_out_and_failure(app_spawner):
 
 
 def test_bootstrap_without_finish_times_out_and_retry_succeeds(app_spawner):
-    bootstrap_server = _make_nosec_server()
-    regular_server = _make_nosec_server()
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_nosec_server(
@@ -348,7 +257,7 @@ def test_bootstrap_without_finish_times_out_and_retry_succeeds(app_spawner):
                 "bootstrap_timeout_s": 2
             })
 
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _provision_regular_nosec_server_via_bootstrap(
             bootstrap_server, regular_server)
 
@@ -358,13 +267,13 @@ def test_bootstrap_without_finish_times_out_and_retry_succeeds(app_spawner):
         #  - after 2 more seconds (retry_timeout_s) the client retries the Bootstrap
         time.sleep(3)
         bootstrap_server.reset()
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _complete_bootstrap_and_register_to_nosec_server(bootstrap_server, regular_server)
 
 
 def test_bootstrap_aborted_by_disable_server_and_resume_succeeds(app_spawner):
-    bootstrap_server = _make_nosec_server()
-    regular_server = _make_nosec_server()
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_nosec_server(
@@ -375,7 +284,7 @@ def test_bootstrap_aborted_by_disable_server_and_resume_succeeds(app_spawner):
                 "retry_timeout_s": 1
             })
 
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _provision_regular_nosec_server_via_bootstrap(
             bootstrap_server, regular_server)
 
@@ -386,14 +295,14 @@ def test_bootstrap_aborted_by_disable_server_and_resume_succeeds(app_spawner):
 
         time.sleep(1)
         bootstrap_server.reset()
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _complete_bootstrap_and_register_to_nosec_server(bootstrap_server, regular_server)
 
 
 def test_bootstrap_do_nothing_check_bootstrap_finish(
         app_spawner):
-    bootstrap_server = _make_nosec_server()
-    regular_server = _make_nosec_server()
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_nosec_server(
@@ -405,45 +314,45 @@ def test_bootstrap_do_nothing_check_bootstrap_finish(
                 "bootstrap_timeout_s": 2
             })
 
-        _handle_bootstrap_request(bootstrap_server)
-        _finish_bootstrap(
+        bootstrap.handle_request(bootstrap_server)
+        bootstrap.finish(
             bootstrap_server,
-            expected_code=coap.Code.RES_NOT_ACCEPTABLE)
+            error_code=coap.Code.RES_NOT_ACCEPTABLE)
 
         time.sleep(1)
         bootstrap_server.reset()
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _complete_bootstrap_and_register_to_nosec_server(bootstrap_server, regular_server)
 
 
 def test_bootstrap_modifies_own_instance_and_next_bootstrap_uses_new_server(
         app_spawner):
-    bootstrap_server_1 = _make_nosec_server()
-    bootstrap_server_2 = _make_nosec_server()
-    regular_server = _make_nosec_server()
+    bootstrap_server_1 = servers.make_nosec_server()
+    bootstrap_server_2 = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_nosec_server(app, bootstrap_server_1)
 
-        _handle_bootstrap_request(bootstrap_server_1)
+        bootstrap.handle_request(bootstrap_server_1)
         _provision_bootstrap_nosec_server_via_bootstrap(
             bootstrap_server_1, bootstrap_server_2)
         _complete_bootstrap_and_register_to_nosec_server(bootstrap_server_1, regular_server)
 
         _trigger_bootstrap_request(regular_server)
-        _handle_deregister(regular_server)
+        lwm2m_ops.handle_deregister(regular_server)
         regular_server.reset()
 
         # The previous Bootstrap operation changed the Bootstrap Server
         # instance URI. The next Bootstrap attempt shall go to the new server.
-        _handle_bootstrap_request(bootstrap_server_2)
+        bootstrap.handle_request(bootstrap_server_2)
         _complete_bootstrap_and_register_to_nosec_server(bootstrap_server_2, regular_server)
 
 
 def test_bootstrap_overwrites_only_bootstrap_server_uri_then_finish_fails_and_retry_succeeds(
         app_spawner):
-    bootstrap_server = _make_nosec_server()
-    regular_server = _make_nosec_server()
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_nosec_server(
@@ -454,24 +363,24 @@ def test_bootstrap_overwrites_only_bootstrap_server_uri_then_finish_fails_and_re
                 "retry_timeout_s": 2,
                 "bootstrap_timeout_s": 2
             })
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _send_bootstrap_write_text_and_expect_changed(
-            bootstrap_server, "/0/0/0", _server_uri(regular_server).encode())
-        _finish_bootstrap(
+            bootstrap_server, "/0/0/0", servers.get_server_uri(regular_server).encode())
+        bootstrap.finish(
             bootstrap_server,
-            expected_code=coap.Code.RES_NOT_ACCEPTABLE)
+            error_code=coap.Code.RES_NOT_ACCEPTABLE)
 
         time.sleep(1)
         bootstrap_server.reset()
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _complete_bootstrap_and_register_to_nosec_server(bootstrap_server, regular_server)
 
 
 def test_bootstrap_timeout_rolls_back_dm_to_previous_successful_bootstrap_state(
         app_spawner):
-    bootstrap_server = _make_nosec_server()
-    management_server_a = _make_nosec_server()
-    management_server_b = _make_nosec_server()
+    bootstrap_server = servers.make_nosec_server()
+    management_server_a = servers.make_nosec_server()
+    management_server_b = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_nosec_server(
@@ -484,7 +393,7 @@ def test_bootstrap_timeout_rolls_back_dm_to_previous_successful_bootstrap_state(
             })
 
         # First Bootstrap succeeds and provisions Management Server A.
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _complete_bootstrap_and_register_to_nosec_server(
             bootstrap_server,
             management_server_a)
@@ -494,10 +403,10 @@ def test_bootstrap_timeout_rolls_back_dm_to_previous_successful_bootstrap_state(
 
         # Trigger the second Bootstrap from Management Server A.
         _trigger_bootstrap_request(management_server_a)
-        _handle_deregister(management_server_a)
+        lwm2m_ops.handle_deregister(management_server_a)
         management_server_a.reset()
 
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
 
         # The second Bootstrap modifies the Data Model:
         # - regular Security Object instance now points to Management Server B,
@@ -508,11 +417,9 @@ def test_bootstrap_timeout_rolls_back_dm_to_previous_successful_bootstrap_state(
         _send_bootstrap_write_text_and_expect_changed(
             bootstrap_server,
             "/0/1/0",
-            _server_uri(management_server_b).encode())
+            servers.get_server_uri(management_server_b).encode())
 
-        _send_bootstrap_delete_and_expect_deleted(
-            bootstrap_server,
-            "/1/0")
+        lwm2m_ops.delete(bootstrap_server, "/1/0")
 
         # Wait for Bootstrap timeout and retry scheduling. The exact retry
         # timing is handled by the blocking Bootstrap-Request receive below.
@@ -522,28 +429,14 @@ def test_bootstrap_timeout_rolls_back_dm_to_previous_successful_bootstrap_state(
         # The retried Bootstrap succeeds without writing anything. This is valid
         # only if the previous timed-out Bootstrap attempt was rolled back and
         # Management Server A is still present in the Data Model.
-        _handle_bootstrap_request(bootstrap_server)
-        _finish_bootstrap(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
+        bootstrap.finish(bootstrap_server)
 
         # The client shall register to Management Server A, not B.
-        _handle_register(management_server_a)
+        lwm2m_ops.handle_register(management_server_a)
 
 
 #################### Certificate Bootstrap with external storage ##############
-
-
-def _make_cert_server(credentials):
-    return Lwm2mServer(coap.TlsServer(
-        ca_file=str(credentials.dtls_server_client_ca),
-        crt_file=str(credentials.dtls_server_cert_chain),
-        key_file=str(credentials.dtls_server_private_key),
-        transport=Transport.UDP
-    ))
-
-
-def _cert_server_uri(server):
-    return f"coaps://127.0.0.1:{server.get_listen_port()}"
-
 
 def _init_app_with_bootstrap_cert_server(app,
                                          bootstrap_server,
@@ -551,28 +444,15 @@ def _init_app_with_bootstrap_cert_server(app,
                                          endpoint=ENDPOINT,
                                          bootstrap_config=None,
                                          udp_tx_params=None):
-    config = {
-        "endpoint": endpoint,
-        "servers": [{
-            "uri": _cert_server_uri(bootstrap_server),
-            "security": {
-                "kind": "cert",
-                "client_cert_path": str(
-                    bootstrap_credentials.anjay_client_cert),
-                "client_key_path": str(
-                    bootstrap_credentials.anjay_client_private_key),
-                "server_public_key_path": str(
-                    bootstrap_credentials.anjay_server_public_key)
-            },
-            "bootstrap": True
-        }]
-    }
-    if bootstrap_config is not None:
-        config["bootstrap_config"] = bootstrap_config
-    if udp_tx_params is not None:
-        config["udp_tx_params"] = udp_tx_params
-
-    assert app.rpc.call("init", config) == 0
+    app_init.init_app_with_cert_server(
+        app,
+        bootstrap_server,
+        bootstrap_credentials,
+        endpoint=endpoint,
+        lifetime=None,
+        bootstrap_server=True,
+        bootstrap_config=bootstrap_config,
+        udp_tx_params=udp_tx_params)
 
 
 def _make_regular_cert_credentials_for_bootstrap(certificate_environment):
@@ -598,7 +478,7 @@ def _provision_regular_cert_server_via_bootstrap(bootstrap_server,
                                                  lifetime=LIFETIME):
     security_payload = CBOR.serialize([
         {SenmlLabel.NAME: f"/0/{security_iid}/0",
-         SenmlLabel.STRING: _cert_server_uri(regular_server)},
+         SenmlLabel.STRING: servers.get_server_uri(regular_server)},
         {SenmlLabel.NAME: f"/0/{security_iid}/1", SenmlLabel.BOOL: False},
         {SenmlLabel.NAME: f"/0/{security_iid}/2",
          SenmlLabel.VALUE: SECURITY_MODE_CERTIFICATE},
@@ -626,11 +506,6 @@ def _provision_regular_cert_server_via_bootstrap(bootstrap_server,
         bootstrap_server, f"/1/{server_iid}", server_payload)
 
 
-def _finish_bootstrap_and_expect_dtls_close(server):
-    _finish_bootstrap(server)
-    utils.expect_dtls_close_notify(server)
-
-
 def _complete_bootstrap_to_cert_server(bootstrap_server,
                                        regular_server,
                                        regular_credentials):
@@ -638,16 +513,9 @@ def _complete_bootstrap_to_cert_server(bootstrap_server,
         bootstrap_server,
         regular_server,
         regular_credentials)
-    _finish_bootstrap_and_expect_dtls_close(bootstrap_server)
-    _handle_register(regular_server)
-
-
-def _send_bootstrap_delete_and_expect_deleted(server, path):
-    delete = msgs.Lwm2mDelete(path)
-    server.send(delete)
-    pkt = server.recv()
-    utils.assert_msg_equal(msgs.Lwm2mDeleted.matching(delete)(), pkt)
-    return pkt
+    bootstrap.finish(
+        bootstrap_server, expect_dtls_close_notify=True)
+    lwm2m_ops.handle_register(regular_server)
 
 
 @utils.app_config({
@@ -664,8 +532,8 @@ def test_bootstrap_certificates_with_certificates_external_crypto_storage(
     regular_credentials = _make_regular_cert_credentials_for_bootstrap(
         certificate_environment)
 
-    bootstrap_server = _make_cert_server(bootstrap_credentials)
-    regular_server = _make_cert_server(regular_credentials)
+    bootstrap_server = servers.make_cert_server(bootstrap_credentials)
+    regular_server = servers.make_cert_server(regular_credentials)
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_cert_server(
@@ -673,7 +541,7 @@ def test_bootstrap_certificates_with_certificates_external_crypto_storage(
             bootstrap_server,
             bootstrap_credentials)
 
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _complete_bootstrap_to_cert_server(
             bootstrap_server,
             regular_server,
@@ -694,8 +562,8 @@ def test_bootstrap_certificates_external_crypto_storage_timeout_then_retry_succe
     regular_credentials = _make_regular_cert_credentials_for_bootstrap(
         certificate_environment)
 
-    bootstrap_server = _make_cert_server(bootstrap_credentials)
-    regular_server = _make_cert_server(regular_credentials)
+    bootstrap_server = servers.make_cert_server(bootstrap_credentials)
+    regular_server = servers.make_cert_server(regular_credentials)
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_cert_server(
@@ -708,7 +576,7 @@ def test_bootstrap_certificates_external_crypto_storage_timeout_then_retry_succe
                 "bootstrap_timeout_s": 2
             })
 
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _provision_regular_cert_server_via_bootstrap(
             bootstrap_server,
             regular_server,
@@ -721,7 +589,7 @@ def test_bootstrap_certificates_external_crypto_storage_timeout_then_retry_succe
         utils.expect_dtls_close_notify(bootstrap_server)
         bootstrap_server.reset()
 
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _complete_bootstrap_to_cert_server(
             bootstrap_server,
             regular_server,
@@ -742,8 +610,8 @@ def test_bootstrap_certificates_external_crypto_storage_delete_security_and_serv
     regular_credentials = _make_regular_cert_credentials_for_bootstrap(
         certificate_environment)
 
-    bootstrap_server = _make_cert_server(bootstrap_credentials)
-    regular_server = _make_cert_server(regular_credentials)
+    bootstrap_server = servers.make_cert_server(bootstrap_credentials)
+    regular_server = servers.make_cert_server(regular_credentials)
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_cert_server(
@@ -759,7 +627,7 @@ def test_bootstrap_certificates_external_crypto_storage_delete_security_and_serv
         # First Bootstrap succeeds and provisions a regular certificate-based
         # LwM2M Server. Credentials are offloaded to external storage after
         # successful Bootstrap Finish.
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _complete_bootstrap_to_cert_server(
             bootstrap_server,
             regular_server,
@@ -770,18 +638,18 @@ def test_bootstrap_certificates_external_crypto_storage_delete_security_and_serv
 
         # Trigger Bootstrap from the regular server.
         _trigger_bootstrap_request(regular_server)
-        _handle_deregister(regular_server)
+        lwm2m_ops.handle_deregister(regular_server)
         utils.expect_dtls_close_notify(regular_server)
         regular_server.reset()
 
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
 
         # Delete Security and Server Objects, but do not finish Bootstrap.
         # After timeout, the Bootstrap transaction shall be rolled back, so the
         # previously committed Security and Server Object instances remain
         # usable and the client can register again.
-        _send_bootstrap_delete_and_expect_deleted(bootstrap_server, "/0")
-        _send_bootstrap_delete_and_expect_deleted(bootstrap_server, "/1")
+        lwm2m_ops.delete(bootstrap_server, "/0")
+        lwm2m_ops.delete(bootstrap_server, "/1")
 
         time.sleep(3)
         utils.expect_dtls_close_notify(bootstrap_server)
@@ -793,22 +661,10 @@ def test_bootstrap_certificates_external_crypto_storage_delete_security_and_serv
 
         # Server and Security Object instances should hold the previous
         # values, so the client can register again without bootstrap.
-        _handle_register(regular_server, timeout_s=6)
+        lwm2m_ops.handle_register(regular_server, timeout_s=6)
 
 
 #################### Bootstrap with persistence ##############
-
-
-def _make_psk_server(psk_identity=PSK_IDENTITY,
-                     psk_key=PSK_KEY):
-    return Lwm2mServer(coap.TlsServer(
-        psk_identity=psk_identity,
-        psk_key=psk_key,
-        transport=Transport.UDP
-    ))
-
-def _psk_server_uri(server):
-    return f"coaps://127.0.0.1:{server.get_listen_port()}"
 
 def _init_app_with_bootstrap_psk_server(app,
                                           bootstrap_server,
@@ -818,7 +674,7 @@ def _init_app_with_bootstrap_psk_server(app,
     config = {
         "endpoint": endpoint,
         "servers": [{
-            "uri": _psk_server_uri(bootstrap_server),
+            "uri": servers.get_server_uri(bootstrap_server),
             "security": {
                 "kind": "psk",
                 "psk_identity": PSK_IDENTITY_BS,
@@ -842,7 +698,7 @@ def _provision_regular_psk_server_via_bootstrap(bootstrap_server,
                                                   lifetime=LIFETIME):
     security_payload = CBOR.serialize([
         {SenmlLabel.NAME: f"/0/{security_iid}/0",
-         SenmlLabel.STRING: _psk_server_uri(regular_server)},
+         SenmlLabel.STRING: servers.get_server_uri(regular_server)},
         {SenmlLabel.NAME: f"/0/{security_iid}/1", SenmlLabel.BOOL: False},
         {SenmlLabel.NAME: f"/0/{security_iid}/2", SenmlLabel.VALUE: SECURITY_MODE_PSK},
         {SenmlLabel.NAME: f"/0/{security_iid}/3", SenmlLabel.OPAQUE: PSK_IDENTITY.encode()},
@@ -865,8 +721,8 @@ def _provision_regular_psk_server_via_bootstrap(bootstrap_server,
 def _complete_bootstrap_and_register_to_psk_server(bootstrap_server, regular_server):
     _provision_regular_psk_server_via_bootstrap(
         bootstrap_server, regular_server)
-    _finish_bootstrap(bootstrap_server)
-    _handle_register(regular_server)
+    bootstrap.finish(bootstrap_server)
+    lwm2m_ops.handle_register(regular_server)
 
 def _handle_blockwise_register(server,
                                endpoint=ENDPOINT,
@@ -904,7 +760,7 @@ def _handle_blockwise_register(server,
 def _complete_bootstrap_and_register_to_psk_server_blockwise(bootstrap_server, regular_server):
     _provision_regular_psk_server_via_bootstrap(
         bootstrap_server, regular_server)
-    _finish_bootstrap(bootstrap_server)
+    bootstrap.finish(bootstrap_server)
     _handle_blockwise_register(regular_server)
 
 @utils.app_config([
@@ -913,47 +769,47 @@ def _complete_bootstrap_and_register_to_psk_server_blockwise(bootstrap_server, r
 ]
 )
 def test_bootstrap_nosec_with_nosec_registration_persistence(app_spawner):
-    bootstrap_server = _make_nosec_server()
-    regular_server = _make_nosec_server()
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_nosec_server(app, bootstrap_server)
 
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _complete_bootstrap_and_register_to_nosec_server(bootstrap_server, regular_server)
 
     regular_server.reset()
 
     with app_spawner.spawn_app() as app:
         app.rpc.call("init_persistence", ENDPOINT)
-        _handle_register(regular_server)
+        lwm2m_ops.handle_register(regular_server)
 
 @utils.app_config({"ANJ_WITH_PERSISTENCE": "ON"})
 def test_bootstrap_sec_with_sec_registration_persistence(app_spawner):
-    bootstrap_server = _make_psk_server(PSK_IDENTITY_BS, PSK_KEY_BS)
-    regular_server = _make_psk_server(PSK_IDENTITY, PSK_KEY)
+    bootstrap_server = servers.make_psk_server(PSK_IDENTITY_BS, PSK_KEY_BS)
+    regular_server = servers.make_psk_server(PSK_IDENTITY, PSK_KEY)
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_psk_server(app, bootstrap_server)
 
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _complete_bootstrap_and_register_to_psk_server(bootstrap_server, regular_server)
 
     regular_server.reset()
 
     with app_spawner.spawn_app() as app:
         app.rpc.call("init_persistence", ENDPOINT)
-        _handle_register(regular_server)
+        lwm2m_ops.handle_register(regular_server)
 
 @utils.app_config({"ANJ_WITH_PERSISTENCE": "ON", "ANJ_OUT_PAYLOAD_BUFFER_SIZE": 16})
 def test_bootstrap_sec_with_sec_registration_persistence_blockwise(app_spawner):
-    bootstrap_server = _make_psk_server(PSK_IDENTITY_BS, PSK_KEY_BS)
-    regular_server = _make_psk_server(PSK_IDENTITY, PSK_KEY)
+    bootstrap_server = servers.make_psk_server(PSK_IDENTITY_BS, PSK_KEY_BS)
+    regular_server = servers.make_psk_server(PSK_IDENTITY, PSK_KEY)
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_psk_server(app, bootstrap_server)
 
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _complete_bootstrap_and_register_to_psk_server_blockwise(bootstrap_server, regular_server)
 
     regular_server.reset()
@@ -965,16 +821,16 @@ def test_bootstrap_sec_with_sec_registration_persistence_blockwise(app_spawner):
 
 @utils.app_config({"ANJ_OUT_PAYLOAD_BUFFER_SIZE": 16})
 def test_bootstrap_with_blockwise_registration(app_spawner):
-    bootstrap_server = _make_nosec_server()
-    regular_server = _make_nosec_server()
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_nosec_server(app, bootstrap_server)
 
-        _handle_bootstrap_request(bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
         _provision_regular_nosec_server_via_bootstrap(
             bootstrap_server, regular_server)
-        _finish_bootstrap(bootstrap_server)
+        bootstrap.finish(bootstrap_server)
 
         payload = _handle_blockwise_register(regular_server)
         assert payload == (

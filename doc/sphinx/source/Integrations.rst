@@ -41,3 +41,21 @@ can be found in the project's `README <https://www.github.com/AVSystem/Anjay-lit
    .. code-block:: bash
 
       git clone https://www.github.com/AVSystem/Anjay-lite-bare-metal-client --recurse-submodules
+
+
+Zephyr integration
+------------------
+
+The Zephyr integration consists of a reusable Zephyr module and a demo
+application built on top of it. The module can be added to a Zephyr application
+to use Anjay Lite.
+
+Anjay-lite-zephyr-module implementation provides also a practical reference for
+porting Anjay Lite to other embedded operating systems.
+
+Project setup
+^^^^^^^^^^^^^
+The source code is available in separate GitHub repositories:
+   - `Zephyr Module <https://github.com/AVSystem/Anjay-lite-zephyr-module>`_.
+   - `Demo application <https://github.com/AVSystem/Anjay-lite-zephyr-demo>`_.
+   -  Detailed setup instructions can be found in the demo `project's README <https://github.com/AVSystem/Anjay-lite-zephyr-demo/blob/main/README.md>`_.

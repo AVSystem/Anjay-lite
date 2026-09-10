@@ -12,6 +12,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include <anj/core.h>
 #include <anj/defs.h>
@@ -48,6 +49,9 @@ typedef struct {
      * outlive the call.
      */
     const anj_exchange_udp_tx_params_t *coap_udp_tx_params;
+
+    anj_time_duration_t retry_delay;
+    uint8_t retry_count;
 } fota_mock_config_t;
 
 /**
@@ -72,6 +76,19 @@ void fota_mock_process(void);
  * anj_configuration_t::connection_status_cb).
  */
 void fota_mock_on_conn_status_changed(anj_conn_status_t conn_status);
+
+int fota_mock_suspend(void);
+int fota_mock_resume(void);
+void fota_mock_terminate(void);
+
+typedef struct {
+    uint32_t retries_scheduled;
+    int last_retry_error;
+    bool waiting_for_retry;
+} fota_mock_downloader_retries_status_t;
+
+fota_mock_downloader_retries_status_t
+fota_mock_get_downloader_retries_status(void);
 
 #ifdef __cplusplus
 }

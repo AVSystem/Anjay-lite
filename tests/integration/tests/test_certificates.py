@@ -5,86 +5,20 @@
 # Licensed under AVSystem Anjay Lite LwM2M Client SDK - Non-Commercial License.
 # See the attached LICENSE file for details.
 
-import certs
+from helpers import app_init, bootstrap, certs, lwm2m_ops, servers
 import utils
 import time
 from dataclasses import replace
 
-from framework_tools.lwm2m.server import Lwm2mServer, coap
-from framework_tools.lwm2m.coap.transport import Transport
 from framework_tools.lwm2m.coap.content_format import ContentFormat
 from framework_tools.lwm2m.senml_cbor import CBOR, SenmlLabel
-import framework_tools.lwm2m.messages as msgs
-
 
 ENDPOINT = "test-endpoint"
 LIFETIME = 100
+BOOTSTRAP_PSK_IDENTITY = "bootstrap-test-identity"
+BOOTSTRAP_PSK_KEY = "bootstrap-test-key"
 
 #################### Helper functions for certificate tests ##############
-
-
-def _make_cert_server(credentials):
-    return Lwm2mServer(coap.TlsServer(
-        ca_file=str(credentials.dtls_server_client_ca),
-        crt_file=str(credentials.dtls_server_cert_chain),
-        key_file=str(credentials.dtls_server_private_key),
-        transport=Transport.UDP
-    ))
-
-
-def _init_app_with_cert_server(app,
-                               server,
-                               credentials,
-                               endpoint=ENDPOINT,
-                               lifetime=LIFETIME,
-                               with_anjay_server_public_key=True,
-                               server_name_indication=None,
-                               certificate_usage=None,
-                               bootstrap_server=False,
-                               communication_retry=None,
-                               trust_store=None):
-    config = {
-        "endpoint": endpoint,
-        "servers": [{
-            "uri": f"coaps://127.0.0.1:{server.get_listen_port()}",
-            "security": {
-                "kind": "cert",
-                "client_cert_path": str(credentials.anjay_client_cert),
-                "client_key_path": str(credentials.anjay_client_private_key)
-            },
-            "lifetime": lifetime,
-            "bootstrap": bootstrap_server
-        }]
-    }
-    if with_anjay_server_public_key:
-        config["servers"][0]["security"]["server_public_key_path"] = str(
-            credentials.anjay_server_public_key)
-    if server_name_indication:
-        config["servers"][0]["security"]["server_name_indication"] = server_name_indication
-    if certificate_usage is not None:
-        config["servers"][0]["security"]["certificate_usage"] = certificate_usage
-    if communication_retry is not None:
-        config["servers"][0]["communication_retry"] = communication_retry
-
-    if trust_store is not None:
-        config["trust_store"] = trust_store
-
-    assert app.rpc.call("init", config) == 0
-
-
-def _handle_register(server,
-                     endpoint=ENDPOINT,
-                     lifetime=LIFETIME,
-                     timeout_s=None,
-                     accept_register=True):
-    expected = msgs.Lwm2mRegister(
-        f"/rd?ep={endpoint}&lt={lifetime}&lwm2m=1.2&b=U")
-    pkt = server.recv(timeout_s=timeout_s) if timeout_s else server.recv()
-    utils.assert_msg_equal(expected, pkt)
-    if accept_register:
-        server.send(msgs.Lwm2mCreated.matching(pkt)(
-            location=f"/rd/{endpoint}"))
-    return pkt
 
 
 # Most basic test:connection over DTLS with certificate credentials,
@@ -95,11 +29,11 @@ def test_connection_over_dtls_certificates(
     credentials = certs.generate_certificate_credentials(
         certificate_environment,
         endpoint=ENDPOINT)
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(app, server, credentials)
-        _handle_register(server)
+        app_init.init_app_with_cert_server(app, server, credentials)
+        lwm2m_ops.handle_register(server)
 
 
 # Same as above, but with client credentials in DER format instead of PEM.
@@ -113,11 +47,11 @@ def test_connection_over_dtls_certificates_der(
     # but keep PEM files for the test server.
     credentials = certs.convert_credentials_to_der(certificate_environment,
                                                    credentials)
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(app, server, credentials)
-        _handle_register(server)
+        app_init.init_app_with_cert_server(app, server, credentials)
+        lwm2m_ops.handle_register(server)
 
 
 # The result should be identical like in the test_connection_over_dtls_certificates()
@@ -128,12 +62,12 @@ def test_connection_over_dtls_certificates_certificate_usage_explicit_set(
     credentials = certs.generate_certificate_credentials(
         certificate_environment,
         endpoint=ENDPOINT)
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app, server, credentials, certificate_usage=3)
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 
 # Registration accepted when certificate credentials are passed to Anjay Lite
@@ -147,12 +81,12 @@ def test_connection_over_dtls_certificates_no_server_cert(
     credentials = certs.generate_certificate_credentials(
         certificate_environment,
         endpoint=ENDPOINT)
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app, server, credentials, with_anjay_server_public_key=False)
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 
 # Registration accepted when certificate credentials are passed to Anjay Lite
@@ -171,12 +105,12 @@ def test_connection_over_dtls_certificates_no_server_cert_der(
     # but keep PEM files for the test server.
     credentials = certs.convert_credentials_to_der(certificate_environment,
                                                    credentials)
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app, server, credentials, with_anjay_server_public_key=False)
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 
 def _expect_connection_failure_after_single_retry(
@@ -188,7 +122,7 @@ def _expect_connection_failure_after_single_retry(
         trust_store=None):
     with app_spawner.spawn_app() as app:
         # communication_retry is set to fail in first attempt
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
@@ -215,7 +149,7 @@ def test_connection_over_dtls_certificates_no_server_cert_reject(
     credentials = certs.generate_certificate_credentials(
         certificate_environment,
         endpoint=ENDPOINT)
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
     _expect_connection_failure_after_single_retry(
         app_spawner, server, credentials, with_anjay_server_public_key=False)
 
@@ -232,10 +166,10 @@ def test_connection_over_dtls_certificates_sni_provided(
         certificate_environment,
         endpoint=ENDPOINT,
         server_name=SNI)
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app, server, credentials, server_name_indication=SNI)
         # catch the ClientHello and check that it contains the SNI extension
         # with the expected value
@@ -244,7 +178,7 @@ def test_connection_over_dtls_certificates_sni_provided(
 
         # after ~1 s, the client should retransmit the dtls ClientHello,
         # and we should be able to process the registration as usual
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 
 # Check that when SNI is not explicitly configured, Anjay Lite sets SNI
@@ -252,15 +186,15 @@ def test_connection_over_dtls_certificates_sni_provided(
 def test_connection_over_dtls_certificates_default_sni(
         app_spawner,
         certificate_environment):
-    # URI value from _init_app_with_cert_server()
+    # URI value from app_init.init_app_with_cert_server()
     SNI = "127.0.0.1"
     credentials = certs.generate_certificate_credentials(
         certificate_environment,
         endpoint=ENDPOINT)
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app, server, credentials)
         # catch the ClientHello and check that it contains the SNI extension
         # with the expected value
@@ -269,7 +203,7 @@ def test_connection_over_dtls_certificates_default_sni(
 
         # after ~1 s, the client should retransmit the dtls ClientHello,
         # and we should be able to process the registration as usual
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 
 # Check that the client rejects the server certificate if configured SNI does
@@ -284,10 +218,10 @@ def test_connection_over_dtls_certificates_sni_mismatched_with_server_san(
         certificate_environment,
         endpoint=ENDPOINT,
         server_name=CERT_SERVER_NAME)
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app, server, credentials, server_name_indication=SNI)
         # Alert is sent by the client after it receives the server certificate and checks that
         # the SNI value does not match the server certificate SAN.
@@ -299,22 +233,12 @@ def test_connection_over_dtls_certificates_sni_mismatched_with_server_san(
 
 
 def _send_bootstrap_write_and_expect_changed(server, path, payload):
-    write = msgs.Lwm2mWrite(
+    lwm2m_ops.write(
+        server,
         path,
-        format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR,
-        content=payload)
-    server.send(write)
-    pkt = server.recv()
-    utils.assert_msg_equal(msgs.Lwm2mChanged.matching(write)(), pkt)
+        payload,
+        format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR)
 
-
-def _handle_bootstrap_request(server):
-    expected = msgs.Lwm2mRequestBootstrap(
-        endpoint_name=ENDPOINT,
-        preferred_content_format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR)
-    pkt = server.recv()
-    utils.assert_msg_equal(expected, pkt)
-    server.send(msgs.Lwm2mChanged.matching(pkt)())
 
 def _provision_psk_server_via_bootstrap(bootstrap_server,
                                        regular_server,
@@ -322,7 +246,7 @@ def _provision_psk_server_via_bootstrap(bootstrap_server,
                                        psk_key):
     new_instance_ssid = 4
     security_payload = CBOR.serialize([{SenmlLabel.NAME: "/0/1/0",
-                                        SenmlLabel.STRING: f"coaps://127.0.0.1:{regular_server.get_listen_port()}"},
+                                        SenmlLabel.STRING: servers.get_server_uri(regular_server)},
                                        {SenmlLabel.NAME: "/0/1/2",
                                         SenmlLabel.VALUE: 2},
                                        {SenmlLabel.NAME: "/0/1/3",
@@ -348,7 +272,7 @@ def _provision_regular_cert_server_via_bootstrap(bootstrap_server,
                                                  regular_credentials):
     new_instance_ssid = 4
     security_payload = CBOR.serialize([{SenmlLabel.NAME: "/0/1/0",
-                                        SenmlLabel.STRING: f"coaps://127.0.0.1:{regular_server.get_listen_port()}"},
+                                        SenmlLabel.STRING: servers.get_server_uri(regular_server)},
                                        {SenmlLabel.NAME: "/0/1/2",
                                         SenmlLabel.VALUE: 2},
                                        {SenmlLabel.NAME: "/0/1/3",
@@ -372,18 +296,6 @@ def _provision_regular_cert_server_via_bootstrap(bootstrap_server,
         bootstrap_server, "/1/0", server_payload)
 
 
-def _finish_bootstrap(server, expect_dtls_close_notify):
-    finish = msgs.Lwm2mBootstrapFinish()
-    server.send(finish)
-    pkt = server.recv()
-    utils.assert_msg_equal(msgs.Lwm2mChanged.matching(finish)(), pkt)
-
-    if expect_dtls_close_notify:
-        # After Bootstrap Finish the bootstrap DTLS transport shall be closed
-        # before connecting to the regular LwM2M Server.
-        utils.expect_dtls_close_notify(server)
-
-
 def _make_regular_cert_credentials_for_bootstrap(certificate_environment):
     regular_credentials = certs.generate_certificate_credentials(
         certificate_environment,
@@ -397,80 +309,59 @@ def _make_regular_cert_credentials_for_bootstrap(certificate_environment):
         regular_credentials)
 
 
-def _make_nosec_server():
-    return Lwm2mServer(coap.Server(transport=Transport.UDP))
-
-
-def _make_psk_server(psk_identity="bootstrap-test-identity",
-                     psk_key="bootstrap-test-key"):
-    return Lwm2mServer(coap.TlsServer(
-        psk_identity=psk_identity,
-        psk_key=psk_key,
-        transport=Transport.UDP
-    ))
-
-
 def _init_app_with_bootstrap_nosec_server(app,
                                           server,
                                           endpoint=ENDPOINT,
                                           lifetime=LIFETIME):
-    assert app.rpc.call("init", {
-        "endpoint": endpoint,
-        "servers": [{
-            "uri": f"coap://127.0.0.1:{server.get_listen_port()}",
-            "security": {
-                "kind": "nosec"
-            },
-            "lifetime": lifetime,
-            "bootstrap": True
-        }]
-    }) == 0
+    app_init.init_app_with_nosec_server(
+        app,
+        server,
+        endpoint=endpoint,
+        lifetime=lifetime,
+        bootstrap_server=True)
 
 
 def _init_app_with_bootstrap_psk_server(app,
                                         server,
                                         endpoint=ENDPOINT,
-                                        psk_identity="bootstrap-test-identity",
-                                        psk_key="bootstrap-test-key",
+                                        psk_identity=BOOTSTRAP_PSK_IDENTITY,
+                                        psk_key=BOOTSTRAP_PSK_KEY,
                                         lifetime=LIFETIME):
-    assert app.rpc.call("init", {
-        "endpoint": endpoint,
-        "servers": [{
-            "uri": f"coaps://127.0.0.1:{server.get_listen_port()}",
-            "security": {
-                "kind": "psk",
-                "psk_identity": psk_identity,
-                "psk_key": psk_key
-            },
-            "lifetime": lifetime,
-            "bootstrap": True
-        }]
-    }) == 0
+    app_init.init_app_with_psk_server(
+        app,
+        server,
+        endpoint=endpoint,
+        psk_identity=psk_identity,
+        psk_key=psk_key,
+        lifetime=lifetime,
+        bootstrap_server=True)
+
 
 def _complete_bootstrap_with_psk_provisioning(bootstrap_server,
                                              regular_server,
                                              psk_identity,
-                                              psk_key,
+                                             psk_key,
                                              expect_dtls_close_notify):
-    _handle_bootstrap_request(bootstrap_server)
+    bootstrap.handle_request(bootstrap_server)
     _provision_psk_server_via_bootstrap(
         bootstrap_server, regular_server, psk_identity, psk_key)
-    _finish_bootstrap(
+    bootstrap.finish(
         bootstrap_server,
         expect_dtls_close_notify=expect_dtls_close_notify)
+
 
 def _complete_bootstrap_with_cert_provisioning(bootstrap_server,
                                                regular_server,
                                                regular_credentials,
                                                expect_dtls_close_notify):
-    _handle_bootstrap_request(bootstrap_server)
+    bootstrap.handle_request(bootstrap_server)
     _provision_regular_cert_server_via_bootstrap(
         bootstrap_server, regular_server, regular_credentials)
-    _finish_bootstrap(
+    bootstrap.finish(
         bootstrap_server,
         expect_dtls_close_notify=expect_dtls_close_notify)
 
-    _handle_register(regular_server)
+    lwm2m_ops.handle_register(regular_server)
 
 
 # Bootstrap over NoSec, then regular connection over DTLS with certificates.
@@ -480,8 +371,8 @@ def test_bootstrap_nosec_with_certificates_and_registration(
     regular_credentials = _make_regular_cert_credentials_for_bootstrap(
         certificate_environment)
 
-    bootstrap_server = _make_nosec_server()
-    regular_server = _make_cert_server(regular_credentials)
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_cert_server(regular_credentials)
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_nosec_server(app, bootstrap_server)
@@ -499,8 +390,10 @@ def test_bootstrap_psk_with_certificates_and_registration(
     regular_credentials = _make_regular_cert_credentials_for_bootstrap(
         certificate_environment)
 
-    bootstrap_server = _make_psk_server()
-    regular_server = _make_cert_server(regular_credentials)
+    bootstrap_server = servers.make_psk_server(
+        psk_identity=BOOTSTRAP_PSK_IDENTITY,
+        psk_key=BOOTSTRAP_PSK_KEY)
+    regular_server = servers.make_cert_server(regular_credentials)
 
     with app_spawner.spawn_app() as app:
         _init_app_with_bootstrap_psk_server(app, bootstrap_server)
@@ -519,11 +412,11 @@ def test_bootstrap_certificates_with_psk_and_registration(
         directory_name="bootstrap",
         endpoint=ENDPOINT)
 
-    bootstrap_server = _make_cert_server(bootstrap_credentials)
-    regular_server = _make_psk_server()
+    bootstrap_server = servers.make_cert_server(bootstrap_credentials)
+    regular_server = servers.make_psk_server()
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             bootstrap_server,
             bootstrap_credentials,
@@ -548,11 +441,11 @@ def test_bootstrap_certificates_with_certificates_and_registration(
     regular_credentials = _make_regular_cert_credentials_for_bootstrap(
         certificate_environment)
 
-    bootstrap_server = _make_cert_server(bootstrap_credentials)
-    regular_server = _make_cert_server(regular_credentials)
+    bootstrap_server = servers.make_cert_server(bootstrap_credentials)
+    regular_server = servers.make_cert_server(regular_credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             bootstrap_server,
             bootstrap_credentials,
@@ -586,10 +479,10 @@ def test_connection_over_dtls_certificates_server_certificate_mismatch(
         server_credentials,
         anjay_server_public_key=other_credentials.anjay_server_public_key)
 
-    server = _make_cert_server(server_credentials)
+    server = servers.make_cert_server(server_credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(app, server, client_credentials)
+        app_init.init_app_with_cert_server(app, server, client_credentials)
 
         utils.expect_dtls_handshake_rejected(
             server, utils.MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE)
@@ -626,7 +519,7 @@ def test_connection_over_dtls_certificates_invalid_client_certificate_data(
         credentials,
         anjay_client_cert=malformed_client_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
     _expect_connection_failure_after_single_retry(
         app_spawner, server, credentials)
 
@@ -653,10 +546,10 @@ def test_connection_over_dtls_certificates_client_certificate_rejected_by_server
         anjay_client_cert=untrusted_client_credentials.anjay_client_cert,
         anjay_client_private_key=untrusted_client_credentials.anjay_client_private_key)
 
-    server = _make_cert_server(server_credentials)
+    server = servers.make_cert_server(server_credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(app, server, client_credentials)
+        app_init.init_app_with_cert_server(app, server, client_credentials)
 
         utils.expect_dtls_handshake_rejected(
             server, utils.MBEDTLS_ERR_X509_CERT_VERIFY_FAILED)
@@ -675,10 +568,10 @@ def test_connection_over_dtls_certificates_server_certificate_not_yet_valid(
         endpoint=ENDPOINT,
         server_cert_not_yet_valid=True)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(app, server, credentials)
+        app_init.init_app_with_cert_server(app, server, credentials)
 
         # The server presents a certificate signed by the expected CA, but its
         # notBefore timestamp is in the future. Anjay Lite shall reject it
@@ -701,11 +594,11 @@ def test_connection_over_dtls_certificates_external_crypto_storage(
     credentials = certs.generate_certificate_credentials(
         certificate_environment,
         endpoint=ENDPOINT)
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(app, server, credentials)
-        _handle_register(server)
+        app_init.init_app_with_cert_server(app, server, credentials)
+        lwm2m_ops.handle_register(server)
 
 # Similar to test_bootstrap_certificates_with_certificates_and_registration test,
 # but with crypto storage enabled.
@@ -723,11 +616,11 @@ def test_bootstrap_with_certificates_external_crypto_storage(
     regular_credentials = _make_regular_cert_credentials_for_bootstrap(
         certificate_environment)
 
-    bootstrap_server = _make_cert_server(bootstrap_credentials)
-    regular_server = _make_cert_server(regular_credentials)
+    bootstrap_server = servers.make_cert_server(bootstrap_credentials)
+    regular_server = servers.make_cert_server(regular_credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             bootstrap_server,
             bootstrap_credentials,
@@ -747,16 +640,16 @@ def test_connection_over_dtls_certificate_chain_with_certificate_usage_3(
         certificate_environment,
         endpoint=ENDPOINT)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
             certificate_usage=3)
 
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 
 # Certificate Usage 3 requires the configured server certificate to match the
@@ -775,10 +668,10 @@ def test_connection_over_dtls_certificate_usage_3_rejects_ca_certificate(
         credentials,
         anjay_server_public_key=credentials.root_ca_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
@@ -812,7 +705,7 @@ def test_connection_over_dtls_certificates_anjay_server_public_key_chain_rejecte
         credentials,
         anjay_server_public_key=credentials.dtls_server_cert_chain)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     _expect_connection_failure_after_single_retry(
         app_spawner, server, credentials)
@@ -831,9 +724,9 @@ def test_connection_over_dtls_certificate_chain_with_certificate_usage_2(
     # generate_certificate_chain_credentials() sets anjay_server_public_key to
     # the server leaf certificate by default. For certificate_usage=2, /0/x/4
     # must contain a CA certificate used as a trust anchor, so this shall fail.
-    server_1 = _make_cert_server(credentials)
+    server_1 = servers.make_cert_server(credentials)
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server_1,
             credentials,
@@ -849,28 +742,28 @@ def test_connection_over_dtls_certificate_chain_with_certificate_usage_2(
         credentials,
         anjay_server_public_key=credentials.intermediate_ca_cert)
 
-    server_2 = _make_cert_server(intermediate_credentials)
+    server_2 = servers.make_cert_server(intermediate_credentials)
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server_2,
             intermediate_credentials,
             certificate_usage=2)
-        _handle_register(server_2)
+        lwm2m_ops.handle_register(server_2)
 
     # Configure the root CA as the trust anchor. This shall also be accepted.
     root_credentials = replace(
         credentials,
         anjay_server_public_key=credentials.root_ca_cert)
 
-    server_3 = _make_cert_server(root_credentials)
+    server_3 = servers.make_cert_server(root_credentials)
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server_3,
             root_credentials,
             certificate_usage=2)
-        _handle_register(server_3)
+        lwm2m_ops.handle_register(server_3)
 
 
 # Certificate Usage 2: Server Public Key (/0/x/4) does not match any certificate
@@ -890,10 +783,10 @@ def test_connection_over_dtls_certificate_chain_with_certificate_usage_2_invalid
         credentials,
         anjay_server_public_key=invalid_credentials.intermediate_ca_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
@@ -915,9 +808,9 @@ def test_connection_over_dtls_certificate_usage_2_rejects_single_leaf_cert(
         certificate_environment,
         endpoint=ENDPOINT)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
@@ -939,10 +832,10 @@ def test_connection_over_dtls_certificate_usage_2_rejects_single_ca_cert(
         certificate_environment,
         endpoint=ENDPOINT)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
@@ -998,9 +891,9 @@ def test_connection_over_dtls_certificate_usage_2_rejects_broken_chain(
         # server, i.e. wrong_leaf_credentials.server_leaf_cert.
         dtls_server_private_key=wrong_leaf_credentials.dtls_server_private_key)
 
-    server_1 = _make_cert_server(credentials)
+    server_1 = servers.make_cert_server(credentials)
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(app, server_1, credentials, certificate_usage=2)
+        app_init.init_app_with_cert_server(app, server_1, credentials, certificate_usage=2)
 
         utils.expect_dtls_handshake_rejected(
             server_1, utils.MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE)
@@ -1011,9 +904,9 @@ def test_connection_over_dtls_certificate_usage_2_rejects_broken_chain(
     # wrong leaf -> valid intermediate -> valid root
     credentials = replace(credentials,
                           anjay_server_public_key=trusted_credentials.intermediate_ca_cert)
-    server_2 = _make_cert_server(credentials)
+    server_2 = servers.make_cert_server(credentials)
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(app, server_2, credentials, certificate_usage=2)
+        app_init.init_app_with_cert_server(app, server_2, credentials, certificate_usage=2)
 
         utils.expect_dtls_handshake_rejected(
             server_2, utils.MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE)
@@ -1044,16 +937,16 @@ def test_connection_over_dtls_certificate_usage_2_accepts_root_ca_not_sent_by_se
         dtls_server_cert_chain=server_chain_without_root,
         anjay_server_public_key=credentials.root_ca_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
             certificate_usage=2)
 
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 
 # Certificate Usage 2: /0/x/4 is the intermediate CA trust anchor.
@@ -1082,16 +975,16 @@ def test_connection_over_dtls_certificate_usage_2_accepts_intermediate_ca_as_tru
         dtls_server_cert_chain=server_chain_without_root,
         anjay_server_public_key=credentials.intermediate_ca_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
             certificate_usage=2)
 
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 
 # Certificate Usage 2: /0/x/4 is the intermediate CA trust anchor.
@@ -1115,16 +1008,16 @@ def test_connection_over_dtls_certificate_usage_2_accepts_leaf_only_with_interme
         dtls_server_cert_chain=credentials.server_leaf_cert,
         anjay_server_public_key=credentials.intermediate_ca_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
             certificate_usage=2)
 
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 
 # Certificate Usage 2: /0/x/4 is the root CA trust anchor.
@@ -1151,10 +1044,10 @@ def test_connection_over_dtls_certificate_usage_2_rejects_missing_intermediate_f
         # Anjay Lite is configured to use the root CA as the trust anchor.
         anjay_server_public_key=credentials.root_ca_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
@@ -1178,17 +1071,17 @@ def test_connection_over_dtls_certificate_usage_1_pkix_root(
         certificate_environment,
         endpoint=ENDPOINT)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
             certificate_usage=1,
             trust_store=[str(credentials.dtls_server_client_ca)])
 
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 # Certificate Usage 1 (PKIX-EE).
 # /0/x/4 = server intermediate cert
@@ -1210,10 +1103,10 @@ def test_connection_over_dtls_certificate_chain_usage_1_intermediate_instead_lea
         credentials,
         anjay_server_public_key=credentials.intermediate_ca_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
@@ -1252,10 +1145,10 @@ def test_connection_over_dtls_certificate_chain_usage_1_different_server_cert_pk
         credentials,
         anjay_server_public_key=other_credentials.anjay_server_public_key)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
@@ -1283,17 +1176,17 @@ def test_connection_over_dtls_certificate_chain_usage_1_pkix_intermediate(
         certificate_environment,
         endpoint=ENDPOINT)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
             certificate_usage=1,
             trust_store=[str(credentials.intermediate_ca_cert)])
 
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 # Certificate Usage 1 (PKIX-EE).
 # /0/x/4 = server leaf cert
@@ -1315,10 +1208,10 @@ def test_connection_over_dtls_certificate_chain_usage_1_wrong_pkix(
         directory_name="other-server",
         endpoint=ENDPOINT)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
 
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
@@ -1347,16 +1240,16 @@ def test_connection_over_dtls_certificate_usage_0_pkix_root(
     credentials,
     anjay_server_public_key=credentials.root_ca_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
             certificate_usage=0,
             trust_store=[str(credentials.root_ca_cert)])
 
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 # Certificate Usage 0 (PKIX-TA).
 # /0/x/4 = intermediate ca cert
@@ -1375,16 +1268,16 @@ def test_connection_over_dtls_certificate_usage_0_pkix_intermediate(
     credentials,
     anjay_server_public_key=credentials.intermediate_ca_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
             certificate_usage=0,
             trust_store=[str(credentials.intermediate_ca_cert)])
 
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)
 
 # Certificate Usage 0 (PKIX-TA).
 # /0/x/4 = other root cert
@@ -1410,9 +1303,9 @@ def test_connection_over_dtls_certificate_usage_0_cert_for_other_server_in_dm_pk
     credentials,
     anjay_server_public_key=other_credentials.root_ca_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
@@ -1448,9 +1341,9 @@ def test_connection_over_dtls_certificate_usage_0_pkix_cert_for_other_server(
     credentials,
     anjay_server_public_key=credentials.root_ca_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
@@ -1475,9 +1368,9 @@ def test_connection_over_dtls_certificate_usage_0_leaf_in_dm_pkix_intermediate(
         certificate_environment,
         endpoint=ENDPOINT)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
@@ -1503,9 +1396,9 @@ def test_connection_over_dtls_certificate_usage_0_dm_not_in_trust_store_pkix_int
     credentials,
     anjay_server_public_key=credentials.root_ca_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
@@ -1535,9 +1428,9 @@ def test_connection_over_dtls_certificate_usage_0_dm_not_in_hs_pkix_root_interme
     credentials,
     anjay_server_public_key=credentials.root_ca_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
@@ -1569,7 +1462,7 @@ def test_connection_over_dtls_certificates_usage_invalid_trust_store_certificate
         credentials.root_ca_cert,
         certificate_environment.certificates_dir / "malformed_client_cert.der")
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
     _expect_connection_failure_after_single_retry(
         app_spawner, server, credentials, certificate_usage=0,
         trust_store=[str(malformed_root_cert)])
@@ -1591,13 +1484,13 @@ def test_connection_over_dtls_certificates_external_storage(
     credentials,
     anjay_server_public_key=credentials.root_ca_cert)
 
-    server = _make_cert_server(credentials)
+    server = servers.make_cert_server(credentials)
     with app_spawner.spawn_app() as app:
-        _init_app_with_cert_server(
+        app_init.init_app_with_cert_server(
             app,
             server,
             credentials,
             certificate_usage=0,
             trust_store=[str(credentials.root_ca_cert)])
 
-        _handle_register(server)
+        lwm2m_ops.handle_register(server)

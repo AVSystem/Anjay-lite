@@ -267,6 +267,29 @@ static int check_etag_mismatch(_anj_etag_t *etag,
     return 0;
 }
 
+static int
+send_encoded_exchange_message(anj_coap_downloader_t *ctx,
+                              _anj_coap_msg_t *msg,
+                              _anj_exchange_state_t *exchange_state) {
+    int result = _anj_srv_conn_send(&ctx->connection_ctx, ctx->msg_buffer,
+                                    ctx->out_msg_len);
+    if (anj_net_is_inprogress(result)) {
+        *exchange_state = _anj_exchange_process(&ctx->exchange_ctx,
+                                                ANJ_EXCHANGE_EVENT_NONE, msg);
+        return *exchange_state == _ANJ_EXCHANGE_STATE_FINISHED
+                       ? ANJ_COAP_DOWNLOADER_ERR_NETWORK
+                       : result;
+    }
+    if (result) {
+        return ANJ_COAP_DOWNLOADER_ERR_NETWORK;
+    }
+
+    *exchange_state =
+            _anj_exchange_process(&ctx->exchange_ctx,
+                                  ANJ_EXCHANGE_EVENT_SEND_CONFIRMATION, msg);
+    return 0;
+}
+
 static int handle_request(anj_coap_downloader_t *ctx) {
     int result = 0;
     _anj_exchange_state_t exchange_state =
@@ -286,24 +309,10 @@ static int handle_request(anj_coap_downloader_t *ctx) {
                     return ANJ_COAP_DOWNLOADER_ERR_INTERNAL;
                 }
             }
-            result = _anj_srv_conn_send(&ctx->connection_ctx, ctx->msg_buffer,
-                                        ctx->out_msg_len);
-            if (anj_net_is_inprogress(result)) {
-                // check for send ACK timeout, error suggests network issue
-                exchange_state =
-                        _anj_exchange_process(&ctx->exchange_ctx,
-                                              ANJ_EXCHANGE_EVENT_NONE, &msg);
-                if (exchange_state == _ANJ_EXCHANGE_STATE_FINISHED) {
-                    return ANJ_COAP_DOWNLOADER_ERR_NETWORK;
-                }
+            result = send_encoded_exchange_message(ctx, &msg, &exchange_state);
+            if (result) {
                 return result;
-            } else if (result) {
-                return ANJ_COAP_DOWNLOADER_ERR_NETWORK;
             }
-            exchange_state =
-                    _anj_exchange_process(&ctx->exchange_ctx,
-                                          ANJ_EXCHANGE_EVENT_SEND_CONFIRMATION,
-                                          &msg);
         }
 
         if (exchange_state == _ANJ_EXCHANGE_STATE_WAITING_MSG) {
@@ -355,10 +364,22 @@ static int handle_request(anj_coap_downloader_t *ctx) {
                                                   &msg);
                     store_block2_progress(ctx, &response_block, exchange_state);
 
-                    // if we called suspend or terminate
-                    // during callback, we should exit the while loop here
+                    // A callback may request suspend or terminate. Preserve an
+                    // Empty ACK before termination, but do not continue with
+                    // any subsequent request.
                     if (ctx->cleanup_action
                             != _ANJ_COAP_DOWNLOADER_CLEANUP_NONE) {
+                        if (exchange_state == _ANJ_EXCHANGE_STATE_MSG_TO_SEND
+                                && msg.operation == _ANJ_OP_COAP_EMPTY_MSG) {
+                            result = _anj_coap_encode_udp(
+                                    &msg, ctx->msg_buffer,
+                                    ANJ_COAP_DOWNLOADER_MAX_MSG_SIZE,
+                                    &ctx->out_msg_len);
+                            if (result) {
+                                return ANJ_COAP_DOWNLOADER_ERR_INTERNAL;
+                            }
+                            ctx->pending_empty_ack = true;
+                        }
                         return 0;
                     }
                 }
@@ -418,6 +439,25 @@ static void schedule_retry(anj_coap_downloader_t *ctx) {
 
 static void step_finishing(anj_coap_downloader_t *ctx) {
     assert(ctx->cleanup_action != _ANJ_COAP_DOWNLOADER_CLEANUP_NONE);
+
+    if (ctx->pending_empty_ack) {
+        _anj_coap_msg_t msg;
+        memset(&msg, 0, sizeof(msg));
+        _anj_exchange_state_t exchange_state =
+                _anj_exchange_get_state(&ctx->exchange_ctx);
+        int result = send_encoded_exchange_message(ctx, &msg, &exchange_state);
+        if (anj_net_is_inprogress(result)) {
+            return;
+        }
+
+        ctx->pending_empty_ack = false;
+        if (result && !ctx->error_code) {
+            ctx->error_code = result;
+        }
+        // Do not process any follow-up message prepared by the exchange. The
+        // next step will terminate the exchange and close the connection.
+        return;
+    }
 
     if (_anj_exchange_ongoing_exchange(&ctx->exchange_ctx)) {
         _anj_exchange_terminate(&ctx->exchange_ctx,
@@ -521,7 +561,13 @@ void anj_coap_downloader_step(anj_coap_downloader_t *ctx) {
         }
         if (result) {
             ctx->error_code = result;
-            downloader_log(L_ERROR, "Download failed with error: %d", result);
+        }
+
+        // ctx->error_code can also be set in exchange_completion() function
+        // even if result == 0
+        if (ctx->error_code) {
+            downloader_log(L_ERROR, "Download failed with error: %d",
+                           ctx->error_code);
             request_cleanup(ctx,
                             can_retry(ctx)
                                     ? _ANJ_COAP_DOWNLOADER_CLEANUP_RETRY
@@ -644,6 +690,7 @@ int anj_coap_downloader_start(anj_coap_downloader_t *ctx,
     ctx->server_block2_size = 0;
     ctx->etag.size = 0;
     ctx->cleanup_action = _ANJ_COAP_DOWNLOADER_CLEANUP_NONE;
+    ctx->pending_empty_ack = false;
 
     ctx->status = ANJ_COAP_DOWNLOADER_STATUS_STARTING;
 

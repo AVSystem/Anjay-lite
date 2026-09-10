@@ -423,7 +423,9 @@ static int inst_reset(anj_t *anj, const anj_dm_obj_t *obj, anj_iid_t iid) {
     (void) anj;
     (void) iid;
     anj_dm_server_obj_t *ctx = ANJ_CONTAINER_OF(obj, anj_dm_server_obj_t, obj);
+    uint16_t ssid = ctx->server_instance.ssid;
     initialize_instance(&ctx->server_instance);
+    ctx->server_instance.ssid = ssid;
     return 0;
 }
 

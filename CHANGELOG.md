@@ -1,5 +1,15 @@
 # Changelog
 
+## Anjay Lite 3.0.2 (September 10th, 2026)
+
+### Bugfixes
+- Fixed a bug where CoAP downloader retries were not being triggered when
+  exchange was timed out, but the socket was still connected.
+- Fixed a bug where CoAP downloader didn't send Empty ACK in separate response
+  mode at the end of the download and after the last block before calling 
+  `anj_coap_downloader_suspend()`.
+
+
 ## Anjay Lite 3.0.1 (August 28th, 2026)
 
 ### Bugfixes

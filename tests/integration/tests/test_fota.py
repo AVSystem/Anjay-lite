@@ -22,20 +22,22 @@ ANJ_DM_FW_UPDATE_RESULT_INTEGRITY_FAILURE on mismatch.
 """
 
 import base64
+import socket
 import struct
 import time
 import zlib
-import socket
 
 from git import exc
 import pytest
 
 import framework_tools.lwm2m.messages as msgs
-from framework_tools.coap_file_server import CoapFileServerThread
+from framework_tools.coap_file_server import CoapFileServer, CoapFileServerThread
 from framework_tools.lwm2m.coap.content_format import ContentFormat
 from framework_tools.lwm2m.coap.transport import Transport
 from framework_tools.lwm2m.senml_cbor import CBOR, SenmlLabel
 from framework_tools.lwm2m.server import Lwm2mServer, coap
+
+from helpers import app_init, lwm2m_ops, servers
 
 import utils
 
@@ -69,6 +71,10 @@ RESULT_SUCCESS = 1
 RESULT_INTEGRITY_FAILURE = 5
 RESULT_INVALID_URI = 7
 RESULT_FAILED = 8
+
+# Error codes from anj/coap_downloader.h, reported by the diagnostic RPC.
+DOWNLOADER_ERR_NETWORK = -5
+DOWNLOADER_ERR_TIMEOUT = -7
 
 FIRMWARE_PATH = "/firmware"
 
@@ -139,7 +145,57 @@ class ShortTimeoutCoapFileServerThread(CoapFileServerThread):
             time.sleep(0.01)  # yield to the scheduler
 
 
+class FaultInjectingCoapFileServer(CoapFileServer):
+    def __init__(self, coap_server):
+        super().__init__(coap_server)
+        self.request_handler = None
+        self.after_response_handler = None
+
+    def handle_recvd_request(self, req):
+        get_request_number = None
+        if req.code == coap.Code.REQ_GET:
+            get_request_number = 1 + sum(
+                request.code == coap.Code.REQ_GET
+                for request in self.requests)
+
+        if (self.request_handler is not None
+                and self.request_handler(self, req, get_request_number)):
+            self.requests.append(req)
+        else:
+            super().handle_recvd_request(req)
+
+        if self.after_response_handler is not None:
+            self.after_response_handler(self, req, get_request_number)
+
+
+class FaultInjectingShortTimeoutCoapFileServerThread(
+        ShortTimeoutCoapFileServerThread):
+    def __init__(self):
+        coap_server = coap.Server()
+        super().__init__(coap_server=coap_server)
+        self._file_server = FaultInjectingCoapFileServer(coap_server)
+
+    def run(self):
+        while not self._shutdown:
+            try:
+                with self._mutex:
+                    # Some tests deliberately close the server socket to
+                    # provoke a real network error in the downloader. Keep
+                    # the control thread alive until the test rebinds it.
+                    if self._file_server._server.socket is not None:
+                        self._file_server.handle_request(timeout_s=0.1)
+            except socket.timeout:
+                self._timeout_occurred = True
+            time.sleep(0.01)  # yield to the scheduler
+
+
 class PropagatingShortTimeoutCoapFileServerThread(PropagatingThreadMixin, ShortTimeoutCoapFileServerThread):
+    pass
+
+
+class PropagatingFaultInjectingCoapFileServerThread(
+        PropagatingThreadMixin,
+        FaultInjectingShortTimeoutCoapFileServerThread):
     pass
 
 
@@ -150,6 +206,60 @@ def _make_file_server_thread(protocol):
             psk_key=FOTA_PSK_KEY,
         ))
     return PropagatingShortTimeoutCoapFileServerThread()
+
+
+def _make_fault_injecting_file_server_thread():
+    return PropagatingFaultInjectingCoapFileServerThread()
+
+
+def _download_requests(file_server_thread):
+    with file_server_thread.file_server as file_server:
+        return [request for request in file_server.requests
+                if request.code == coap.Code.REQ_GET]
+
+
+def _request_block_number(request):
+    block2_options = request.get_options(coap.Option.BLOCK2)
+    return block2_options[0].seq_num() if block2_options else 0
+
+
+def _wait_for_download_request_count(file_server_thread, expected_count,
+                                     timeout_s=5):
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        requests = _download_requests(file_server_thread)
+        if len(requests) >= expected_count:
+            return requests
+        time.sleep(0.05)
+    raise AssertionError(
+        f"file server received {len(requests)} download requests, expected "
+        f"at least {expected_count}")
+
+
+def _wait_until_downloader_resumes(app, timeout_s=2):
+    deadline = time.time() + timeout_s
+    result = None
+    while time.time() < deadline:
+        result = app.rpc.call("downloader_resume")
+        if result == 0:
+            return
+        time.sleep(0.05)
+    raise AssertionError(
+        f"downloader did not become resumed within {timeout_s}s "
+        f"(last resume result: {result})")
+
+
+def _wait_for_downloader_retry(app, timeout_s=2):
+    deadline = time.monotonic() + timeout_s
+    diagnostics = None
+    while time.monotonic() < deadline:
+        diagnostics = app.rpc.call("downloader_get_retries_status")
+        if diagnostics["retries_scheduled"]:
+            return diagnostics
+        time.sleep(0.05)
+    raise AssertionError(
+        f"downloader did not schedule a retry within {timeout_s}s "
+        f"(last diagnostics: {diagnostics})")
 
 
 def _assert_download_requests(requests, expected_blocks):
@@ -168,11 +278,8 @@ def _assert_download_requests(requests, expected_blocks):
 
 
 def _read_resource(server, path):
-    req = msgs.Lwm2mRead(path, accept=ContentFormat.TEXT_PLAIN)
-    server.send(req)
-    resp = server.recv()
-    utils.assert_msg_equal(msgs.Lwm2mContent.matching(req)(), resp)
-    return resp.content
+    return lwm2m_ops.read(
+        server, path, format=ContentFormat.TEXT_PLAIN).content
 
 
 def _read_int_resource(server, path):
@@ -202,35 +309,32 @@ def _register(app,
               lifetime=LIFETIME,
               fota_reboot_required=False,
               protocol="coap",
-              fota_coap_udp_tx_params=None):
-    init_config = {
-        "endpoint": endpoint,
-        "servers": [{
-            "uri": f"coap://127.0.0.1:{server.get_listen_port()}",
-            "security": {
-                "kind": "nosec",
-            },
-            "lifetime": lifetime,
-        }],
-        "fota_reboot_required": fota_reboot_required,
+              fota_coap_udp_tx_params=None,
+              fota_retry_delay_s=None,
+              fota_retry_count=None):
+    extra_config = {
+        "fota_config": {
+            "reboot_required": fota_reboot_required,
+        }
     }
     if protocol == "coaps":
-        init_config["fota_psk_identity"] = FOTA_PSK_IDENTITY
-        init_config["fota_psk_key"] = FOTA_PSK_KEY
+        extra_config["fota_config"]["psk_identity"] = FOTA_PSK_IDENTITY
+        extra_config["fota_config"]["psk_key"] = FOTA_PSK_KEY
     if fota_coap_udp_tx_params is not None:
-        init_config["fota_coap_udp_tx_params"] = fota_coap_udp_tx_params
+        extra_config["fota_config"]["coap_udp_tx_params"] = fota_coap_udp_tx_params
+    if fota_retry_delay_s is not None:
+        extra_config["fota_config"]["retry_delay_s"] = fota_retry_delay_s
+    if fota_retry_count is not None:
+        extra_config["fota_config"]["retry_count"] = fota_retry_count
 
-    assert app.rpc.call("init", init_config) == 0
+    app_init.init_app_with_nosec_server(
+        app,
+        server,
+        endpoint=endpoint,
+        lifetime=lifetime,
+        extra_config=extra_config)
 
-    _expect_register(server, endpoint, lifetime)
-
-
-def _expect_register(server, endpoint=ENDPOINT, lifetime=LIFETIME):
-    expected = msgs.Lwm2mRegister(
-        f"/rd?ep={endpoint}&lt={lifetime}&lwm2m=1.2&b=U")
-    pkt = server.recv()
-    utils.assert_msg_equal(expected, pkt)
-    server.send(msgs.Lwm2mCreated.matching(pkt)(location=f"/rd/{endpoint}"))
+    lwm2m_ops.handle_register(server, endpoint, lifetime)
 
 
 def _enable_reuse(sock, enable=True):
@@ -278,10 +382,7 @@ def _reconnect_dtls_server(server):
 
 
 def _expect_deregister(server, endpoint=ENDPOINT, dtls=False):
-    expected = msgs.Lwm2mDeregister(f"/rd/{endpoint}")
-    pkt = server.recv()
-    utils.assert_msg_equal(expected, pkt)
-    server.send(msgs.Lwm2mDeleted.matching(pkt)())
+    lwm2m_ops.handle_deregister(server, endpoint=endpoint)
     if dtls:
         _reconnect_dtls_server(server)
     else:
@@ -306,7 +407,7 @@ def _expect_deregister(server, endpoint=ENDPOINT, dtls=False):
     ids=["1B", "1_block", "2_blocks", "5_blocks", "16_blocks"])
 def test_fota_coap_pull_mode_success(app_spawner, payload_size,
                                      reboot_required, protocol):
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
     file_server_thread = _make_file_server_thread(protocol)
     file_server_thread.start()
 
@@ -324,10 +425,7 @@ def test_fota_coap_pull_mode_success(app_spawner, payload_size,
 
             # Write Package URI (/5/0/1) - starts the real CoAP(s) pull-mode
             # download performed by the app against the file server above.
-            write = msgs.Lwm2mWrite(FW_PACKAGE_URI, firmware_uri)
-            server.send(write)
-            resp = server.recv()
-            utils.assert_msg_equal(msgs.Lwm2mChanged.matching(write)(), resp)
+            lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
 
             # Reaching Downloaded also confirms the app's own checksum
             # verification passed - see test_fota_coap_pull_mode_integrity_failure
@@ -341,17 +439,15 @@ def test_fota_coap_pull_mode_success(app_spawner, payload_size,
                                          expected_blocks)
 
             # Execute Update (/5/0/2).
-            execute = msgs.Lwm2mExecute(FW_UPDATE)
-            server.send(execute)
-            resp = server.recv()
-            utils.assert_msg_equal(msgs.Lwm2mChanged.matching(execute)(), resp)
+            lwm2m_ops.execute(server, FW_UPDATE)
 
             if reboot_required:
                 # The app's FOTA mock simulates a device reboot: it
                 # de-registers and registers again with the server before
                 # reporting a successful update.
                 _expect_deregister(server)
-                _expect_register(server)
+                lwm2m_ops.handle_register(
+                    server, endpoint=ENDPOINT, lifetime=LIFETIME)
             # else: the app's FOTA mock does not actually install anything
             # or reboot - it reports success right away.
 
@@ -374,7 +470,7 @@ def test_fota_coap_pull_mode_success(app_spawner, payload_size,
 
 
 def test_fota_coap_pull_mode_integrity_failure(app_spawner):
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
     file_server_thread = _make_file_server_thread("coap")
     file_server_thread.start()
 
@@ -388,10 +484,7 @@ def test_fota_coap_pull_mode_integrity_failure(app_spawner):
                 file_server.set_resource(FIRMWARE_PATH, package)
                 firmware_uri = file_server.get_resource_uri(FIRMWARE_PATH)
 
-            write = msgs.Lwm2mWrite(FW_PACKAGE_URI, firmware_uri)
-            server.send(write)
-            resp = server.recv()
-            utils.assert_msg_equal(msgs.Lwm2mChanged.matching(write)(), resp)
+            lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
 
             # The download completes at the CoAP level, but the app's own
             # checksum verification fails, so it resets to Idle with an
@@ -404,20 +497,18 @@ def test_fota_coap_pull_mode_integrity_failure(app_spawner):
 
 
 def test_fota_coap_pull_mode_invalid_uri(app_spawner):
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _register(app, server)
 
         # Not a coap:// or coaps:// URI; the downloader rejects it before
         # any network activity happens.
-        write = msgs.Lwm2mWrite(FW_PACKAGE_URI, "not-a-valid-uri")
-        server.send(write)
-        resp = server.recv()
-        utils.assert_msg_equal(
-            msgs.Lwm2mErrorResponse.matching(write)(
-                code=coap.Code.RES_BAD_REQUEST),
-            resp)
+        lwm2m_ops.write(
+            server,
+            FW_PACKAGE_URI,
+            "not-a-valid-uri",
+            error_code=coap.Code.RES_BAD_REQUEST)
 
         # The object is left in a clean, unchanged state, and reports the
         # failure via the Update Result.
@@ -427,7 +518,7 @@ def test_fota_coap_pull_mode_invalid_uri(app_spawner):
 
 
 def test_fota_coap_pull_mode_interrupted_by_empty_uri(app_spawner):
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
     file_server_thread = _make_file_server_thread("coap")
     file_server_thread.start()
 
@@ -445,10 +536,7 @@ def test_fota_coap_pull_mode_interrupted_by_empty_uri(app_spawner):
                 file_server.set_resource(FIRMWARE_PATH, package)
                 firmware_uri = file_server.get_resource_uri(FIRMWARE_PATH)
 
-            write = msgs.Lwm2mWrite(FW_PACKAGE_URI, firmware_uri)
-            server.send(write)
-            resp = server.recv()
-            utils.assert_msg_equal(msgs.Lwm2mChanged.matching(write)(), resp)
+            lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
 
             assert _read_int_resource(server, FW_STATE) == STATE_DOWNLOADING
 
@@ -465,13 +553,11 @@ def test_fota_coap_pull_mode_interrupted_by_empty_uri(app_spawner):
             # number of encoded bytes and so is unaffected by that bug.
             abort_payload = CBOR.serialize(
                 [{ SenmlLabel.BASE_NAME: FW_PACKAGE_URI, SenmlLabel.STRING: "" }])
-            abort_write = msgs.Lwm2mWrite(
-                FW_PACKAGE_URI, abort_payload,
+            lwm2m_ops.write(
+                server,
+                FW_PACKAGE_URI,
+                abort_payload,
                 format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR)
-            server.send(abort_write)
-            resp = server.recv()
-            utils.assert_msg_equal(
-                msgs.Lwm2mChanged.matching(abort_write)(), resp)
 
             assert _read_int_resource(server, FW_STATE) == STATE_IDLE
             assert _read_int_resource(
@@ -492,7 +578,7 @@ BLOCKS_BEFORE_SERVER_DEATH = 3
 
 
 def test_fota_coap_pull_mode_server_dies_mid_transfer(app_spawner):
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
     file_server_thread = _make_file_server_thread("coap")
     file_server_thread.start()
 
@@ -515,10 +601,7 @@ def test_fota_coap_pull_mode_server_dies_mid_transfer(app_spawner):
                     lambda req: len(file_server.requests)
                     > BLOCKS_BEFORE_SERVER_DEATH)
 
-            write = msgs.Lwm2mWrite(FW_PACKAGE_URI, firmware_uri)
-            server.send(write)
-            resp = server.recv()
-            utils.assert_msg_equal(msgs.Lwm2mChanged.matching(write)(), resp)
+            lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
 
             assert _read_int_resource(server, FW_STATE) == STATE_DOWNLOADING
 
@@ -531,6 +614,395 @@ def test_fota_coap_pull_mode_server_dies_mid_transfer(app_spawner):
 
             with file_server_thread.file_server as file_server:
                 assert len(file_server.requests) > BLOCKS_BEFORE_SERVER_DEATH
+    finally:
+        file_server_thread.join()
+
+
+FAULT_BLOCK_NUMBER = 3
+FAULT_REQUEST_COUNT = FAULT_BLOCK_NUMBER + 1
+FAULT_TEST_PAYLOAD_SIZE = 8 * DEFAULT_BLOCK_SIZE - CHECKSUM_HEADER_SIZE
+
+
+def test_fota_coap_pull_mode_suspend_and_resume(app_spawner):
+    server = servers.make_nosec_server()
+    file_server_thread = _make_fault_injecting_file_server_thread()
+    file_server_thread.start()
+
+    package = _build_package(_payload(FAULT_TEST_PAYLOAD_SIZE))
+    expected_blocks = _blocks_for_size(len(package))
+
+    try:
+        with app_spawner.spawn_app() as app:
+            _register(app, server)
+
+            with file_server_thread.file_server as file_server:
+                file_server.set_resource(FIRMWARE_PATH, package)
+                firmware_uri = file_server.get_resource_uri(FIRMWARE_PATH)
+                file_server_port = file_server._server.get_listen_port()
+                file_server.should_ignore_request = lambda req: (
+                    req.code == coap.Code.REQ_GET
+                    and _request_block_number(req) == FAULT_BLOCK_NUMBER)
+
+            lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
+            _wait_for_download_request_count(file_server_thread,
+                                             FAULT_REQUEST_COUNT)
+
+            assert _read_int_resource(server, FW_STATE) == STATE_DOWNLOADING
+            assert app.rpc.call("downloader_suspend") == 0
+
+            # Suspension is asynchronous: the downloader first closes its
+            # socket and only then enters Suspended. Rebind the server to the
+            # same port so that the resumed download can use a fresh client
+            # socket, then retry Resume until the transition has completed.
+            with file_server_thread.file_server as file_server:
+                file_server.should_ignore_request = lambda req: False
+                file_server._server.reset(file_server_port)
+            _wait_until_downloader_resumes(app)
+
+            _wait_until_resource_equals(server, FW_STATE, STATE_DOWNLOADED)
+            assert _read_int_resource(
+                server, FW_UPDATE_RESULT) == RESULT_INITIAL
+
+            requests = _download_requests(file_server_thread)
+            assert [_request_block_number(req) for req in requests] == (
+                list(range(FAULT_BLOCK_NUMBER + 1))
+                + list(range(FAULT_BLOCK_NUMBER, expected_blocks)))
+    finally:
+        file_server_thread.join()
+
+
+def test_fota_coap_pull_mode_terminate(app_spawner):
+    server = servers.make_nosec_server()
+    file_server_thread = _make_fault_injecting_file_server_thread()
+    file_server_thread.start()
+
+    package = _build_package(_payload(FAULT_TEST_PAYLOAD_SIZE))
+
+    try:
+        with app_spawner.spawn_app() as app:
+            _register(app, server, fota_coap_udp_tx_params={
+                "ack_timeout_s": 1,
+                "ack_random_factor": 1.0,
+                "max_retransmit": 1,
+            })
+
+            with file_server_thread.file_server as file_server:
+                file_server.set_resource(FIRMWARE_PATH, package)
+                firmware_uri = file_server.get_resource_uri(FIRMWARE_PATH)
+                file_server.should_ignore_request = lambda req: (
+                    req.code == coap.Code.REQ_GET
+                    and _request_block_number(req) == FAULT_BLOCK_NUMBER)
+
+            lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
+            requests = _wait_for_download_request_count(
+                file_server_thread, FAULT_REQUEST_COUNT)
+
+            assert app.rpc.call("downloader_terminate") is None
+            _wait_until_resource_equals(
+                server, FW_UPDATE_RESULT, RESULT_FAILED)
+            assert _read_int_resource(server, FW_STATE) == STATE_IDLE
+
+            # Termination must not leave an exchange that retransmits the
+            # unanswered request in the background.
+            request_count_after_termination = len(requests)
+            time.sleep(1.3)
+            assert len(_download_requests(
+                file_server_thread)) == request_count_after_termination
+    finally:
+        file_server_thread.join()
+
+
+def test_fota_coap_pull_mode_retry_after_missing_response(app_spawner):
+    server = servers.make_nosec_server()
+    file_server_thread = _make_fault_injecting_file_server_thread()
+    file_server_thread.start()
+
+    package = _build_package(_payload(FAULT_TEST_PAYLOAD_SIZE))
+    expected_blocks = _blocks_for_size(len(package))
+
+    try:
+        with app_spawner.spawn_app() as app:
+            _register(app, server,
+                      fota_coap_udp_tx_params={
+                          "ack_timeout_s": 1,
+                          "ack_random_factor": 1.0,
+                          "max_retransmit": 0,
+                      },
+                      fota_retry_delay_s=2,
+                      fota_retry_count=2)
+
+            with file_server_thread.file_server as file_server:
+                file_server.set_resource(FIRMWARE_PATH, package)
+                firmware_uri = file_server.get_resource_uri(FIRMWARE_PATH)
+                file_server_port = file_server._server.get_listen_port()
+                file_server.should_ignore_request = lambda req: (
+                    req.code == coap.Code.REQ_GET
+                    and _request_block_number(req) == FAULT_BLOCK_NUMBER)
+
+            lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
+            _wait_for_download_request_count(file_server_thread,
+                                             FAULT_REQUEST_COUNT)
+
+            # Let the unanswered CON request reach its one-second exchange
+            # timeout. The retry delay leaves enough time to rebind the UDP
+            # server before the downloader reconnects from a new source port.
+            time.sleep(1.3)
+            with file_server_thread.file_server as file_server:
+                file_server.should_ignore_request = lambda req: False
+                file_server._server.reset(file_server_port)
+
+            _wait_until_resource_equals(server, FW_STATE, STATE_DOWNLOADED)
+            assert _read_int_resource(
+                server, FW_UPDATE_RESULT) == RESULT_INITIAL
+
+            requests = _download_requests(file_server_thread)
+            assert [_request_block_number(req) for req in requests] == (
+                list(range(FAULT_BLOCK_NUMBER + 1))
+                + list(range(FAULT_BLOCK_NUMBER, expected_blocks)))
+    finally:
+        file_server_thread.join()
+
+
+def test_fota_coap_pull_mode_retry_exhaustion_after_missing_response(app_spawner):
+    server = servers.make_nosec_server()
+    file_server_thread = _make_fault_injecting_file_server_thread()
+    file_server_thread.start()
+
+    package = _build_package(_payload(FAULT_TEST_PAYLOAD_SIZE))
+    attempt_count = 3
+    retry_delay_s = 1
+
+    def ignore_request(file_server, req, get_request_number):
+        # Each downloader attempt uses a new client socket. Rebind after
+        # receiving a request so that the server can record the next attempt
+        # without remaining connected to the previous client's source port.
+        # Never send a response, including an empty ACK.
+        file_server._server.reset(file_server._server.get_listen_port())
+        return True
+
+    try:
+        with app_spawner.spawn_app() as app:
+            _register(app, server,
+                      fota_coap_udp_tx_params={
+                          "ack_timeout_s": 1,
+                          "ack_random_factor": 1.0,
+                          "max_retransmit": 0,
+                      },
+                      fota_retry_delay_s=retry_delay_s,
+                      # retry_count includes the initial download attempt.
+                      fota_retry_count=attempt_count)
+
+            with file_server_thread.file_server as file_server:
+                file_server.set_resource(FIRMWARE_PATH, package)
+                firmware_uri = file_server.get_resource_uri(FIRMWARE_PATH)
+                file_server.request_handler = ignore_request
+
+            lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
+            _wait_for_download_request_count(file_server_thread, 1)
+            assert _read_int_resource(server, FW_STATE) == STATE_DOWNLOADING
+
+            _wait_until_resource_equals(
+                server, FW_UPDATE_RESULT, RESULT_FAILED)
+            assert _read_int_resource(server, FW_STATE) == STATE_IDLE
+
+            # With CoAP retransmissions disabled, each GET is a separate
+            # downloader attempt. Every attempt must request the first block.
+            requests = _download_requests(file_server_thread)
+            assert [_request_block_number(req) for req in requests] == (
+                [0] * attempt_count)
+            assert all(req.get_uri_path() == FIRMWARE_PATH for req in requests)
+            assert app.rpc.call("downloader_get_retries_status") == {
+                "retries_scheduled": attempt_count - 1,
+                "last_retry_error": DOWNLOADER_ERR_TIMEOUT,
+                "waiting_for_retry": False,
+            }
+
+            # Exhaustion must not leave another downloader retry scheduled.
+            time.sleep(retry_delay_s + 0.3)
+            assert len(_download_requests(file_server_thread)) == attempt_count
+            assert _read_int_resource(server, FW_STATE) == STATE_IDLE
+            assert _read_int_resource(
+                server, FW_UPDATE_RESULT) == RESULT_FAILED
+    finally:
+        file_server_thread.join()
+
+
+@pytest.mark.parametrize("invalid_response", ["bad_request", "reset"])
+def test_fota_coap_pull_mode_retry_after_invalid_response(
+        app_spawner, invalid_response):
+    server = servers.make_nosec_server()
+    file_server_thread = _make_fault_injecting_file_server_thread()
+    file_server_thread.start()
+
+    package = _build_package(_payload(FAULT_TEST_PAYLOAD_SIZE))
+    expected_blocks = _blocks_for_size(len(package))
+
+    def send_invalid_response(file_server, req, get_request_number):
+        if (req.code != coap.Code.REQ_GET
+                or get_request_number != FAULT_REQUEST_COUNT):
+            return False
+        if invalid_response == "bad_request":
+            response = msgs.Lwm2mErrorResponse.matching(req)(
+                code=coap.Code.RES_BAD_REQUEST)
+        else:
+            response = msgs.Lwm2mReset.matching(req)()
+        file_server._server.send(response.fill_placeholders())
+        return True
+
+    try:
+        with app_spawner.spawn_app() as app:
+            _register(app, server,
+                      fota_retry_delay_s=1,
+                      fota_retry_count=2)
+
+            with file_server_thread.file_server as file_server:
+                file_server.set_resource(FIRMWARE_PATH, package)
+                firmware_uri = file_server.get_resource_uri(FIRMWARE_PATH)
+                file_server_port = file_server._server.get_listen_port()
+                file_server.request_handler = send_invalid_response
+
+            lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
+            _wait_for_download_request_count(file_server_thread,
+                                             FAULT_REQUEST_COUNT)
+
+            with file_server_thread.file_server as file_server:
+                file_server.request_handler = None
+                file_server._server.reset(file_server_port)
+
+            _wait_until_resource_equals(server, FW_STATE, STATE_DOWNLOADED)
+            assert _read_int_resource(
+                server, FW_UPDATE_RESULT) == RESULT_INITIAL
+
+            requests = _download_requests(file_server_thread)
+            assert [_request_block_number(req) for req in requests] == (
+                list(range(FAULT_BLOCK_NUMBER + 1))
+                + list(range(FAULT_BLOCK_NUMBER, expected_blocks)))
+    finally:
+        file_server_thread.join()
+
+
+def test_fota_coap_pull_mode_retry_after_server_socket_closes(app_spawner):
+    server = servers.make_nosec_server()
+    file_server_thread = _make_fault_injecting_file_server_thread()
+    file_server_thread.start()
+
+    package = _build_package(_payload(FAULT_TEST_PAYLOAD_SIZE))
+    expected_blocks = _blocks_for_size(len(package))
+    close_after_request_count = FAULT_BLOCK_NUMBER
+
+    def close_socket_after_response(file_server, req, get_request_number):
+        if (req.code == coap.Code.REQ_GET
+                and get_request_number == close_after_request_count):
+            file_server.after_response_handler = None
+            file_server._server.close()
+
+    try:
+        with app_spawner.spawn_app() as app:
+            _register(app, server,
+                      fota_retry_delay_s=3,
+                      fota_retry_count=2)
+            assert app.rpc.call("downloader_get_retries_status") == {
+                "retries_scheduled": 0,
+                "last_retry_error": 0,
+                "waiting_for_retry": False,
+            }
+
+            with file_server_thread.file_server as file_server:
+                file_server.set_resource(FIRMWARE_PATH, package)
+                firmware_uri = file_server.get_resource_uri(FIRMWARE_PATH)
+                file_server_port = file_server._server.get_listen_port()
+                file_server.after_response_handler = (
+                    close_socket_after_response)
+
+            lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
+            _wait_for_download_request_count(file_server_thread,
+                                             close_after_request_count)
+
+            # Keep the port unbound until the downloader has actually
+            # scheduled a retry because of a socket-level network error.
+            assert _wait_for_downloader_retry(app) == {
+                "retries_scheduled": 1,
+                "last_retry_error": DOWNLOADER_ERR_NETWORK,
+                "waiting_for_retry": True,
+            }
+            with file_server_thread.file_server as file_server:
+                assert file_server._server.socket is None
+                file_server._server.reset(file_server_port)
+
+            _wait_until_resource_equals(server, FW_STATE, STATE_DOWNLOADED)
+            assert _read_int_resource(
+                server, FW_UPDATE_RESULT) == RESULT_INITIAL
+
+            requests = _download_requests(file_server_thread)
+            _assert_download_requests(requests, expected_blocks)
+            assert app.rpc.call("downloader_get_retries_status") == {
+                "retries_scheduled": 1,
+                "last_retry_error": DOWNLOADER_ERR_NETWORK,
+                "waiting_for_retry": False,
+            }
+    finally:
+        file_server_thread.join()
+
+
+def test_fota_coap_pull_mode_separate_response_with_empty_ack(app_spawner):
+    server = servers.make_nosec_server()
+    file_server_thread = _make_fault_injecting_file_server_thread()
+    file_server_thread.start()
+
+    package = _build_package(_payload(FAULT_TEST_PAYLOAD_SIZE))
+    expected_blocks = _blocks_for_size(len(package))
+    separate_responses = []
+
+    def send_first_block_as_separate_response(file_server, req,
+                                              get_request_number):
+        if (req.code != coap.Code.REQ_GET or get_request_number != 1):
+            return False
+
+        resource = file_server._resources[FIRMWARE_PATH]
+        response = msgs.Lwm2mContent.matching(req)(
+            content=resource.data[:DEFAULT_BLOCK_SIZE],
+            options=[
+                coap.Option.BLOCK2(seq_num=0, has_more=True,
+                                   block_size=DEFAULT_BLOCK_SIZE),
+                coap.Option.ETAG(resource.etag),
+            ])
+        response.type = coap.Type.CONFIRMABLE
+        response.msg_id = (req.msg_id + 1) % (2 ** 16)
+
+        file_server._server.send(msgs.Lwm2mEmpty.matching(req)())
+        file_server._server.send(response)
+        separate_responses.append(response)
+        return True
+
+    try:
+        with app_spawner.spawn_app() as app:
+            _register(app, server)
+
+            with file_server_thread.file_server as file_server:
+                file_server.set_resource(FIRMWARE_PATH, package)
+                firmware_uri = file_server.get_resource_uri(FIRMWARE_PATH)
+                file_server.request_handler = (
+                    send_first_block_as_separate_response)
+
+            lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
+            _wait_until_resource_equals(server, FW_STATE, STATE_DOWNLOADED)
+            assert _read_int_resource(
+                server, FW_UPDATE_RESULT) == RESULT_INITIAL
+
+            with file_server_thread.file_server as file_server:
+                requests = list(file_server.requests)
+
+            _assert_download_requests(
+                [req for req in requests if req.code == coap.Code.REQ_GET],
+                expected_blocks)
+            empty_acks = [req for req in requests
+                          if req.code == coap.Code.EMPTY
+                          and req.type == coap.Type.ACKNOWLEDGEMENT]
+            assert len(separate_responses) == 1
+            assert len(empty_acks) == 1
+            utils.assert_msg_equal(
+                msgs.Lwm2mEmpty.matching(separate_responses[0])(),
+                empty_acks[0])
     finally:
         file_server_thread.join()
 
@@ -557,28 +1029,29 @@ def _register_for_push_test(app,
                             endpoint=ENDPOINT,
                             lifetime=LIFETIME,
                             fota_reboot_required=False):
-    if connection_security == "psk":
-        scheme = "coaps"
-        security = {
-            "kind": "psk",
-            "psk_identity": LWM2M_PSK_IDENTITY,
-            "psk_key": LWM2M_PSK_KEY,
+    extra_config = {
+        "fota_config": {
+            "reboot_required": fota_reboot_required
         }
+    }
+    if connection_security == "psk":
+        app_init.init_app_with_psk_server(
+            app,
+            server,
+            endpoint=endpoint,
+            psk_identity=LWM2M_PSK_IDENTITY,
+            psk_key=LWM2M_PSK_KEY,
+            lifetime=lifetime,
+            extra_config=extra_config)
     else:
-        scheme = "coap"
-        security = {"kind": "nosec"}
+        app_init.init_app_with_nosec_server(
+            app,
+            server,
+            endpoint=endpoint,
+            lifetime=lifetime,
+            extra_config=extra_config)
 
-    assert app.rpc.call("init", {
-        "endpoint": endpoint,
-        "servers": [{
-            "uri": f"{scheme}://127.0.0.1:{server.get_listen_port()}",
-            "security": security,
-            "lifetime": lifetime,
-        }],
-        "fota_reboot_required": fota_reboot_required,
-    }) == 0
-
-    _expect_register(server, endpoint, lifetime)
+    lwm2m_ops.handle_register(server, endpoint, lifetime)
 
 
 def _split_into_blocks(data, block_size):
@@ -657,27 +1130,23 @@ def test_fota_push_mode_success(app_spawner, payload_size, blockwise,
             chunks = _send_push_package_blockwise(server, content, format_)
             assert len(chunks) == expected_blocks
         else:
-            write = msgs.Lwm2mWrite(FW_PACKAGE, content, format=format_)
-            server.send(write)
-            resp = server.recv()
-            utils.assert_msg_equal(msgs.Lwm2mChanged.matching(write)(), resp)
+            lwm2m_ops.write(
+                server, FW_PACKAGE, content, format=format_)
 
         assert _read_int_resource(server, FW_STATE) == STATE_DOWNLOADED
         assert _read_int_resource(
             server, FW_UPDATE_RESULT) == RESULT_INITIAL
 
         # Execute Update (/5/0/2).
-        execute = msgs.Lwm2mExecute(FW_UPDATE)
-        server.send(execute)
-        resp = server.recv()
-        utils.assert_msg_equal(msgs.Lwm2mChanged.matching(execute)(), resp)
+        lwm2m_ops.execute(server, FW_UPDATE)
 
         if reboot_required:
             # The app's FOTA mock simulates a device reboot: it
             # de-registers and registers again with the server before
             # reporting a successful update.
             _expect_deregister(server, dtls=(connection_security == "psk"))
-            _expect_register(server)
+            lwm2m_ops.handle_register(
+                server, endpoint=ENDPOINT, lifetime=LIFETIME)
         # else: the app's FOTA mock does not actually install anything
         # or reboot - it reports success right away.
 
@@ -698,13 +1167,12 @@ def test_fota_push_mode_integrity_failure(app_spawner, content_format):
         # The checksum mismatch is detected while handling the single Write
         # that completes the package, so the library surfaces it as a
         # Write failure (5.00 Internal Server Error) rather than Changed.
-        write = msgs.Lwm2mWrite(FW_PACKAGE, content, format=format_)
-        server.send(write)
-        resp = server.recv()
-        utils.assert_msg_equal(
-            msgs.Lwm2mErrorResponse.matching(write)(
-                code=coap.Code.RES_INTERNAL_SERVER_ERROR),
-            resp)
+        lwm2m_ops.write(
+            server,
+            FW_PACKAGE,
+            content,
+            format=format_,
+            error_code=coap.Code.RES_INTERNAL_SERVER_ERROR)
 
         assert _read_int_resource(server, FW_STATE) == STATE_IDLE
         assert _read_int_resource(

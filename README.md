@@ -99,7 +99,7 @@ Python is required only for this automatic fetch-and-build flow. If you provide
 entirely and uses the MbedTLS package from that path instead.
 
 To override the default MbedTLS version fetched by the Python tool, set the
-`MBEDTLS_VERSION` variable. If not specified, version 3.6.4 is used:
+`MBEDTLS_VERSION` variable. If not specified, version 3.6.7 is used:
 
 ``` sh
 cd examples/tutorial/BC-Security

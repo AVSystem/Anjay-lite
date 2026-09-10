@@ -7,10 +7,12 @@
 
 import cbor2
 
-from framework_tools.lwm2m.server import Lwm2mServer, coap
+from framework_tools.lwm2m.server import coap
 import framework_tools.lwm2m.messages as msgs
 import pytest
 import time
+
+from helpers import app_init, lwm2m_ops, servers
 
 import utils
 
@@ -26,16 +28,11 @@ TEST_LABEL_PATH = "/1234/0/1"
 
 
 def _init_and_accept_register(app, server, udp_tx_params=None):
-    config = {
-        "endpoint": ENDPOINT,
-        "servers": [{
-            "uri": f"coap://127.0.0.1:{server.get_listen_port()}",
-            "security": {"kind": "nosec"},
-        }],
-    }
-    if udp_tx_params is not None:
-        config["udp_tx_params"] = udp_tx_params
-    assert app.rpc.call("init", config) == 0
+    app_init.init_app_with_nosec_server(
+        app,
+        server,
+        endpoint=ENDPOINT,
+        udp_tx_params=udp_tx_params)
 
     register = server.recv()
     assert isinstance(register, msgs.Lwm2mRegister)
@@ -101,20 +98,6 @@ def _receive_notifications(server, observations, confirmable=False):
             )
 
     assert received_tokens == expected_tokens
-
-
-def _write_text_resource(server, path, value):
-    write = msgs.Lwm2mWrite(
-        path,
-        format=coap.ContentFormat.TEXT_PLAIN,
-        content=str(value).encode(),
-    )
-    server.send(write)
-
-    utils.assert_msg_equal(
-        msgs.Lwm2mChanged.matching(write)(),
-        server.recv(),
-    )
 
 
 def _set_confirmable(server, path):
@@ -209,7 +192,7 @@ def test_observations_at_different_levels_can_be_cancelled(app_spawner):
     Object, Instance and Resource observations independently report a Resource
     change and stop reporting after being cancelled.
     """
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
@@ -256,7 +239,7 @@ def test_observations_at_different_levels_can_be_cancelled(app_spawner):
 
 def test_pmin_and_pmax_control_notification_periods(app_spawner):
     """pmin delays a value-change notification and pmax reports unchanged data."""
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
         _write_attributes(server, TEST_VALUE_PATH, pmin=1)
@@ -276,7 +259,7 @@ def test_pmin_and_pmax_control_notification_periods(app_spawner):
 def test_default_pmin_pmax_used(
         app_spawner):
     """Server Default Minimum and Maximum Period replace removed attributes."""
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
         # do not set pmin and pmax, so that default values are used
@@ -285,12 +268,7 @@ def test_default_pmin_pmax_used(
 
         # set default pmin and pmax to 1 and 2 seconds respectively
         for path, value in (("/1/0/2", 1), ("/1/0/3", 2)):
-            write = msgs.Lwm2mWrite(
-                path, format=coap.ContentFormat.TEXT_PLAIN,
-                content=str(value).encode())
-            server.send(write)
-            utils.assert_msg_equal(
-                msgs.Lwm2mChanged.matching(write)(), server.recv())
+            lwm2m_ops.write(server, path, str(value).encode())
 
         value_observe = _observe(server, TEST_VALUE_PATH)
         label_observe = _observe(server, TEST_LABEL_PATH)
@@ -304,7 +282,7 @@ def test_default_pmin_pmax_used(
 
 def test_numeric_threshold_attributes(app_spawner):
     """gt, lt and st notify only after their numeric conditions are met."""
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
 
@@ -342,7 +320,7 @@ def test_numeric_threshold_attributes(app_spawner):
 
 def test_invalid_edge_periods_are_rejected(app_spawner):
     """epmin greater than epmax is rejected with 4.00 Bad Request."""
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
         request = msgs.Lwm2mWriteAttributes(
@@ -360,7 +338,7 @@ def test_composite_observation_of_resources_from_different_objects(
     A Composite Observation reports a change to either of its Resources, even
     when the Resources belong to different Objects.
     """
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
@@ -394,7 +372,7 @@ def test_composite_observation_of_resources_from_different_objects(
 @utils.app_config({"ANJ_OUT_PAYLOAD_BUFFER_SIZE": 128})
 def test_notification_with_block_transfer(app_spawner):
     """A notification larger than the output buffer is transferred using Block2."""
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
@@ -422,12 +400,12 @@ def test_default_notification_mode_makes_notifications_confirmable(
     Default Notification Mode set to 1 makes Object, Instance and Resource
     notifications Confirmable.
     """
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
 
-        _write_text_resource(server, "/1/0/26", 1)
+        lwm2m_ops.write(server, "/1/0/26", b"1")
 
         observations = [
             _observe(server, DEVICE_OBJECT_PATH),
@@ -448,17 +426,14 @@ def test_default_notification_mode_makes_notifications_confirmable(
 
 def test_deleting_instance_removes_its_observation(app_spawner):
     """Deleting one Instance removes only observations below that Instance."""
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
         object_observe = _observe(server, "/1234")
         _observe(server, "/1234/1/0")
         remaining_observe = _observe(server, "/1234/2/0")
 
-        delete = msgs.Lwm2mDelete("/1234/1")
-        server.send(delete)
-        utils.assert_msg_equal(
-            msgs.Lwm2mDeleted.matching(delete)(), server.recv())
+        lwm2m_ops.delete(server, "/1234/1")
 
         _set_value(app, 20, iid=2)
         _receive_notifications(
@@ -476,7 +451,7 @@ def test_observe_cancel_and_rst_remove_only_selected_observations(
     Observe Cancel and a CoAP RST independently remove two observations, while
     the remaining observation continues reporting changes.
     """
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
 
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server)
@@ -563,7 +538,7 @@ def test_observe_cancel_and_rst_remove_only_selected_observations(
 def test_confirmable_notification_timeout_behavior(
         app_spawner, cancel_on_timeout):
     """A timed-out CON notification removes its observation only when enabled."""
-    server = Lwm2mServer()
+    server = servers.make_nosec_server()
     with app_spawner.spawn_app() as app:
         _init_and_accept_register(app, server, udp_tx_params={
             "ack_timeout_s": 1,

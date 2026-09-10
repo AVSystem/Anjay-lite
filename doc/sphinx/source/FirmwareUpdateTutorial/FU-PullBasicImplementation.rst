@@ -302,6 +302,7 @@ The remaining firmware update handlers support triggering the update, resetting 
     }
 
 .. _retry-fota-pull-with-coap:
+
 Retry Mechanism
 ^^^^^^^^^^^^^^^
 

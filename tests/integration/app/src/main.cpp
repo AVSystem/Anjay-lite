@@ -421,27 +421,43 @@ int init(const Config &config) {
         return -1;
     }
     fota_mock_config_t fota_config{};
-    fota_config.reboot_required =
-            anjay_config.fota_reboot_required.value_or(false);
-    if (anjay_config.fota_psk_identity.has_value()) {
-        fota_config.psk_identity = anjay_config.fota_psk_identity->c_str();
-        fota_config.psk_identity_len = anjay_config.fota_psk_identity->size();
-    }
-    if (anjay_config.fota_psk_key.has_value()) {
-        fota_config.psk_key = anjay_config.fota_psk_key->c_str();
-        fota_config.psk_key_len = anjay_config.fota_psk_key->size();
-    }
     anj_exchange_udp_tx_params_t fota_coap_udp_tx_params =
             ANJ_EXCHANGE_UDP_TX_PARAMS_DEFAULT;
-    if (anjay_config.fota_coap_udp_tx_params.has_value()) {
-        const auto &udp_cfg = anjay_config.fota_coap_udp_tx_params.value();
-        fota_coap_udp_tx_params.ack_timeout =
-                anj_time_duration_new(udp_cfg.ack_timeout_s, ANJ_TIME_UNIT_S);
-        fota_coap_udp_tx_params.ack_random_factor = udp_cfg.ack_random_factor;
-        fota_coap_udp_tx_params.max_retransmit =
-                (uint16_t) udp_cfg.max_retransmit;
-        fota_config.coap_udp_tx_params = &fota_coap_udp_tx_params;
+
+    if (anjay_config.fota_config) {
+        fota_config.reboot_required =
+                anjay_config.fota_config->reboot_required.value_or(false);
+        if (anjay_config.fota_config->psk_identity.has_value()) {
+            fota_config.psk_identity =
+                    anjay_config.fota_config->psk_identity->c_str();
+            fota_config.psk_identity_len =
+                    anjay_config.fota_config->psk_identity->size();
+        }
+        if (anjay_config.fota_config->psk_key.has_value()) {
+            fota_config.psk_key = anjay_config.fota_config->psk_key->c_str();
+            fota_config.psk_key_len = anjay_config.fota_config->psk_key->size();
+        }
+
+        if (anjay_config.fota_config->coap_udp_tx_params.has_value()) {
+            const auto &udp_cfg =
+                    anjay_config.fota_config->coap_udp_tx_params.value();
+            fota_coap_udp_tx_params.ack_timeout =
+                    anj_time_duration_new(udp_cfg.ack_timeout_s,
+                                          ANJ_TIME_UNIT_S);
+            fota_coap_udp_tx_params.ack_random_factor =
+                    udp_cfg.ack_random_factor;
+            fota_coap_udp_tx_params.max_retransmit =
+                    (uint16_t) udp_cfg.max_retransmit;
+            fota_config.coap_udp_tx_params = &fota_coap_udp_tx_params;
+        }
+
+        fota_config.retry_count =
+                (uint8_t) anjay_config.fota_config->retry_count.value_or(0);
+        fota_config.retry_delay = anj_time_duration_new(
+                anjay_config.fota_config->retry_delay_s.value_or(0),
+                ANJ_TIME_UNIT_S);
     }
+
     if (fota_mock_install(&anj, &fota_config)) {
         log(L_ERROR, "Failed to install mocked Firmware Update Object");
         return -1;
@@ -718,6 +734,24 @@ int remove_test_object() {
 
 void send_update() {
     anj_core_request_update(&anj);
+}
+
+int downloader_resume() {
+    return fota_mock_resume();
+}
+
+DownloaderRetriesStatus downloader_get_retries_status() {
+    const auto retries_status = fota_mock_get_downloader_retries_status();
+    return { retries_status.retries_scheduled, retries_status.last_retry_error,
+             retries_status.waiting_for_retry };
+}
+
+int downloader_suspend() {
+    return fota_mock_suspend();
+}
+
+void downloader_terminate() {
+    return fota_mock_terminate();
 }
 
 static void sleep_ms(int ms) {

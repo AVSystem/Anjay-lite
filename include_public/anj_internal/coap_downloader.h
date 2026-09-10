@@ -55,6 +55,7 @@ typedef struct _anj_coap_downloader_struct {
     anj_coap_downloader_status_t status;
     anj_coap_downloader_status_t last_reported_status;
     _anj_coap_downloader_cleanup_action_t cleanup_action;
+    bool pending_empty_ack;
 
     const char *uri;
     const char *host;

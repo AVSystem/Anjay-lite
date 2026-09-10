@@ -10,6 +10,7 @@
 #ifndef APP_COMMANDS_HPP_
 #define APP_COMMANDS_HPP_
 
+#include <cstdint>
 #include <json.hpp>
 #include <optional>
 
@@ -90,6 +91,38 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BootstrapConfig,
                                                 retry_timeout_s,
                                                 bootstrap_timeout_s);
 
+struct FotaConfig {
+    // When true, the FOTA mock (see fota_mock.c) defers reporting a
+    // successful Update Result until after a client restart (i.e. a
+    // De-register/Register cycle triggered via anj_core_restart), mimicking
+    // a device reboot. When false or absent, the mock reports success
+    // immediately, without restarting the client.
+    std::optional<bool> reboot_required;
+    // Optional PSK credentials used by the FOTA mock (see fota_mock.c) to
+    // download firmware packages over CoAPs (DTLS), independently of any
+    // credentials used for the (nosec, in these tests) LwM2M Server
+    // connection. Both fields must be set to enable CoAPs downloads; plain
+    // coap:// downloads work regardless of whether these are set.
+    std::optional<std::string> psk_identity;
+    std::optional<std::string> psk_key;
+    // Optional UDP transmission parameters for the FOTA mock's CoAP
+    // downloader (see fota_mock.c), independent of udp_tx_params above
+    // (which only applies to the LwM2M Server connection). Used by tests to
+    // make a stalled Pull-mode download fail quickly, e.g. by setting
+    // max_retransmit to 0.
+    std::optional<UdpTxParamsConfig> coap_udp_tx_params;
+    std::optional<int> retry_delay_s;
+    std::optional<int> retry_count;
+};
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FotaConfig,
+                                                reboot_required,
+                                                psk_identity,
+                                                psk_key,
+                                                coap_udp_tx_params,
+                                                retry_delay_s,
+                                                retry_count);
+
 struct Config {
     std::string endpoint;
     std::optional<std::vector<std::string>> trust_store;
@@ -98,25 +131,7 @@ struct Config {
     std::optional<BootstrapConfig> bootstrap_config;
     std::optional<bool> queue_mode;
     std::optional<int> queue_mode_timeout_s;
-    // When true, the FOTA mock (see fota_mock.c) defers reporting a
-    // successful Update Result until after a client restart (i.e. a
-    // De-register/Register cycle triggered via anj_core_restart), mimicking
-    // a device reboot. When false or absent, the mock reports success
-    // immediately, without restarting the client.
-    std::optional<bool> fota_reboot_required;
-    // Optional PSK credentials used by the FOTA mock (see fota_mock.c) to
-    // download firmware packages over CoAPs (DTLS), independently of any
-    // credentials used for the (nosec, in these tests) LwM2M Server
-    // connection. Both fields must be set to enable CoAPs downloads; plain
-    // coap:// downloads work regardless of whether these are set.
-    std::optional<std::string> fota_psk_identity;
-    std::optional<std::string> fota_psk_key;
-    // Optional UDP transmission parameters for the FOTA mock's CoAP
-    // downloader (see fota_mock.c), independent of udp_tx_params above
-    // (which only applies to the LwM2M Server connection). Used by tests to
-    // make a stalled Pull-mode download fail quickly, e.g. by setting
-    // max_retransmit to 0.
-    std::optional<UdpTxParamsConfig> fota_coap_udp_tx_params;
+    std::optional<FotaConfig> fota_config;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Config,
                                                 trust_store,
@@ -126,10 +141,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Config,
                                                 bootstrap_config,
                                                 queue_mode,
                                                 queue_mode_timeout_s,
-                                                fota_reboot_required,
-                                                fota_psk_identity,
-                                                fota_psk_key,
-                                                fota_coap_udp_tx_params);
+                                                fota_config);
 
 struct SendResourceConfig {
     std::string path;
@@ -142,6 +154,16 @@ struct SendConfig {
     std::vector<SendResourceConfig> resources;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(SendConfig, content_format, resources);
+
+struct DownloaderRetriesStatus {
+    uint32_t retries_scheduled;
+    int last_retry_error;
+    bool waiting_for_retry;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DownloaderRetriesStatus,
+                                   retries_scheduled,
+                                   last_retry_error,
+                                   waiting_for_retry);
 
 ////////////////////////////////////////////////////////////////////
 ///              ALL FUNCTIONS SIGNATURES HERE                   ///
@@ -157,6 +179,11 @@ int set_manufacturer(const std::string &value);
 int set_test_value(int iid, double value);
 int remove_test_object();
 void send_update();
+
+DownloaderRetriesStatus downloader_get_retries_status();
+int downloader_resume();
+int downloader_suspend();
+void downloader_terminate();
 
 int add_monotonic_time_offset(int offset_ms);
 int add_real_time_offset(int offset_ms);
@@ -176,8 +203,11 @@ inline std::unordered_map<std::string, utils::AutoWrap> wrap_map = {
     { "remove_test_object", remove_test_object },
     { "add_monotonic_time_offset", add_monotonic_time_offset },
     { "add_real_time_offset", add_real_time_offset },
-    { "send_update", send_update }
-
+    { "send_update", send_update },
+    { "downloader_suspend", downloader_suspend },
+    { "downloader_resume", downloader_resume },
+    { "downloader_terminate", downloader_terminate },
+    { "downloader_get_retries_status", downloader_get_retries_status }
 };
 
 #endif // APP_COMMANDS_HPP_

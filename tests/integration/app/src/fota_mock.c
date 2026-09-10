@@ -76,6 +76,7 @@ typedef struct {
 static fota_mock_state_t state;
 static anj_dm_fw_update_entity_ctx_t fu_entity;
 static anj_coap_downloader_t coap_downloader;
+static fota_mock_downloader_retries_status_t downloader_retries_status;
 
 static void checksum_reset(void) {
     state.header_bytes_received = 0;
@@ -154,6 +155,7 @@ static anj_dm_fw_update_result_t fota_uri_write(void *user_ptr,
         log(L_ERROR, "Failed to start firmware download: %d", res);
         return ANJ_DM_FW_UPDATE_RESULT_FAILED;
     }
+    memset(&downloader_retries_status, 0, sizeof(downloader_retries_status));
     return ANJ_DM_FW_UPDATE_RESULT_SUCCESS;
 }
 
@@ -244,6 +246,7 @@ static void coap_downloader_callback(void *arg,
 }
 
 int fota_mock_install(anj_t *anj, const fota_mock_config_t *config) {
+    memset(&downloader_retries_status, 0, sizeof(downloader_retries_status));
     state.anj = anj;
     state.reboot_required = config->reboot_required;
     state.psk_identity = config->psk_identity;
@@ -262,6 +265,8 @@ int fota_mock_install(anj_t *anj, const fota_mock_config_t *config) {
         .event_cb = coap_downloader_callback,
         .event_cb_arg = NULL,
         .udp_tx_params = config->coap_udp_tx_params,
+        .retry_delay = config->retry_delay,
+        .retry_count = config->retry_count,
     };
     if (anj_coap_downloader_init(&coap_downloader, &coap_downloader_config)) {
         log(L_ERROR, "Failed to initialize CoAP downloader");
@@ -272,7 +277,18 @@ int fota_mock_install(anj_t *anj, const fota_mock_config_t *config) {
 }
 
 void fota_mock_process(void) {
+    // Test-only access to downloader internals: schedule_retry() clears the
+    // error before reporting WAITING_FOR_RETRY, and the public error getter
+    // is only valid in FAILED. Preserve the cause across that transition.
+    anj_coap_downloader_status_t previous_status = coap_downloader.status;
+    int previous_error = coap_downloader.error_code;
     anj_coap_downloader_step(&coap_downloader);
+    if (previous_status != ANJ_COAP_DOWNLOADER_STATUS_WAITING_FOR_RETRY
+            && coap_downloader.status
+                           == ANJ_COAP_DOWNLOADER_STATUS_WAITING_FOR_RETRY) {
+        downloader_retries_status.retries_scheduled++;
+        downloader_retries_status.last_retry_error = previous_error;
+    }
 
     switch (state.pending_action) {
     case FOTA_MOCK_PENDING_REPORT_SUCCESS:
@@ -299,6 +315,36 @@ void fota_mock_on_conn_status_changed(anj_conn_status_t conn_status) {
     }
 }
 
+int fota_mock_suspend(void) {
+    if (anj_coap_downloader_suspend(&coap_downloader) != 0) {
+        log(L_ERROR, "Failed to suspend CoAP downloader");
+        return -1;
+    }
+
+    return 0;
+}
+
+int fota_mock_resume(void) {
+    if (anj_coap_downloader_resume(&coap_downloader) != 0) {
+        log(L_ERROR, "Failed to resume CoAP downloader");
+        return -1;
+    }
+
+    return 0;
+}
+
+void fota_mock_terminate(void) {
+    anj_coap_downloader_terminate(&coap_downloader);
+}
+
+fota_mock_downloader_retries_status_t
+fota_mock_get_downloader_retries_status(void) {
+    fota_mock_downloader_retries_status_t result = downloader_retries_status;
+    result.waiting_for_retry = coap_downloader.status
+                               == ANJ_COAP_DOWNLOADER_STATUS_WAITING_FOR_RETRY;
+    return result;
+}
+
 #else // FOTA_MOCK_ENABLED
 
 int fota_mock_install(anj_t *anj, const fota_mock_config_t *config) {
@@ -314,6 +360,21 @@ void fota_mock_process(void) {}
 
 void fota_mock_on_conn_status_changed(anj_conn_status_t conn_status) {
     (void) conn_status;
+}
+
+int fota_mock_suspend(void) {
+    return -1;
+}
+
+int fota_mock_resume(void) {
+    return -1;
+}
+
+void fota_mock_terminate(void) {}
+
+fota_mock_downloader_retries_status_t
+fota_mock_get_downloader_retries_status(void) {
+    return (fota_mock_downloader_retries_status_t) { 0 };
 }
 
 #endif // FOTA_MOCK_ENABLED
