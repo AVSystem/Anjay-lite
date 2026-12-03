@@ -255,13 +255,17 @@ typedef const char *anj_dm_fw_update_get_name_t(void *user_ptr);
 typedef const char *anj_dm_fw_update_get_version_t(void *user_ptr);
 
 /**
- * Aborts any ongoing firmware package download process, either at the request
- * of the server (by writing an empty value to Package or Package URI
- * Resources), or after a failed download (indicated by returning an error value
- * by other callbacks involved in download process).
+ * Resets application state associated with a firmware package download and
+ * aborts any ongoing download.
  *
- * The user should ensure that any temporary resources used during the
- * download are released, and that any ongoing download is aborted.
+ * This callback is invoked after a successful reset request from the LwM2M
+ * Server (by writing a single NUL byte ('\0') to the Package Resource or an
+ * empty string to the Package URI Resource), or when a failed download needs
+ * to be discarded.
+ *
+ * The implementation shall abort any ongoing download and release all
+ * associated temporary resources. It shall be safe to call even if no download
+ * is currently active.
  *
  * @warning Note, that this function may be called without previously calling
  *          @ref anj_dm_fw_update_package_write_finish_t, so it shall also close
@@ -322,6 +326,8 @@ typedef struct {
         int8_t result;
         anj_dm_fw_update_handlers_t *user_handlers;
         void *user_ptr;
+        bool reset_requested;
+        bool reset_on_transaction_failure;
 #        if defined(ANJ_FOTA_WITH_PULL_METHOD)
         char uri[256];
 #        endif // defined (ANJ_FOTA_WITH_PULL_METHOD)

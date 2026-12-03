@@ -73,7 +73,7 @@ def test_connection_over_dtls_certificates_certificate_usage_explicit_set(
 # Registration accepted when certificate credentials are passed to Anjay Lite
 # without Server Public Key (/0/x/4) in the credentials.
 @utils.app_config({
-    "ANJ_ALLOW_INSECURE_SERVER_CERTIFICATE_SKIP": "ON",
+    "ANJ_INSECURE_SKIP_SERVER_CERTIFICATE": "ON",
 })
 def test_connection_over_dtls_certificates_no_server_cert(
         app_spawner,
@@ -93,7 +93,7 @@ def test_connection_over_dtls_certificates_no_server_cert(
 # without Server Public Key (/0/x/4) in the credentials, using DER files
 # instead of PEM.
 @utils.app_config({
-    "ANJ_ALLOW_INSECURE_SERVER_CERTIFICATE_SKIP": "ON",
+    "ANJ_INSECURE_SKIP_SERVER_CERTIFICATE": "ON",
 })
 def test_connection_over_dtls_certificates_no_server_cert_der(
         app_spawner,
@@ -141,7 +141,7 @@ def _expect_connection_failure_after_single_retry(
 
 
 # Test similar to the test_connection_over_dtls_certificates_no_server_cert,
-# but ANJ_ALLOW_INSECURE_SERVER_CERTIFICATE_SKIP is not set, so the client
+# but ANJ_INSECURE_SKIP_SERVER_CERTIFICATE is not set, so the client
 # should reject the connection due to missing Server Public Key (/0/x/4).
 def test_connection_over_dtls_certificates_no_server_cert_reject(
         app_spawner,

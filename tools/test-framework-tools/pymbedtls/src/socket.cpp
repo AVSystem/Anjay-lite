@@ -414,6 +414,17 @@ void Socket::send(const string &data) {
     }
 }
 
+void Socket::send_alert(unsigned char level, unsigned char description) {
+    int result;
+    do {
+        result = mbedtls_ssl_send_alert_message(&mbedtls_context_, level,
+                                                description);
+    } while (result == MBEDTLS_ERR_SSL_WANT_WRITE);
+    if (result) {
+        throw mbedtls_error("mbedtls_ssl_send_alert_message failed", result);
+    }
+}
+
 py::bytes Socket::recv(int) {
     unsigned char buffer[65536];
     int result = 0;

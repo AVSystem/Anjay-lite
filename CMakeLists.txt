@@ -21,7 +21,7 @@ include(ExternalProject)
 set(anjay_lite_DIR "cmake")
 find_package(anjay_lite REQUIRED)
 
-set(ANJAY_LITE_VERSION "3.0.2" CACHE STRING "Anjay library version")
+set(ANJAY_LITE_VERSION "3.1.0" CACHE STRING "Anjay library version")
 
 find_program(VALGRIND_EXECUTABLE valgrind)
 
@@ -79,6 +79,7 @@ add_standalone_target(standard_tests_without_lwm2m_1_2 tests/anj/standard_tests_
 add_standalone_target(standard_tests_without_certificates tests/anj/standard_tests_without_certificates ON)
 add_standalone_target(log_tests tests/anj/log ON)
 add_standalone_target(net_tests tests/anj/net ON)
+add_standalone_target(net_dtls_mtu_tests tests/anj/net_dtls_mtu ON)
 
 # examples
 add_standalone_target(anjay_lite_firmware_update examples/tutorial/firmware-update OFF)

@@ -321,6 +321,44 @@ ANJ_UNIT_TEST(exchange_cache, returns_recent_if_mid_matches_recent) {
     ASSERT_TRUE(cache.handling_retransmission);
 }
 
+static void check_ack_or_reset_mid_collision(_anj_coap_udp_type_t type) {
+    INIT(100);
+
+    const uint16_t mids[] = { 0x1234, 0x5678 };
+    for (size_t i = 0; i < ANJ_ARRAY_SIZE(mids); ++i) {
+        _anj_coap_msg_t response = {
+            .coap_binding_data = {
+                .message_id = mids[i],
+                .type = _ANJ_COAP_UDP_TYPE_ACKNOWLEDGEMENT
+            },
+            .msg_code = ANJ_COAP_CODE_CHANGED
+        };
+        _anj_exchange_cache_add(&cache, DEFAULT_EXCHANGE_LIFETIME, &response);
+    }
+
+    // ACK and RST echo our request MID, which may match a server request MID.
+    // Check both the non-recent and recent entries.
+    for (size_t i = 0; i < ANJ_ARRAY_SIZE(mids); ++i) {
+        _anj_coap_msg_t msg = {
+            .coap_binding_data = {
+                .message_id = mids[i],
+                .type = type
+            }
+        };
+        ASSERT_EQ(_anj_exchange_cache_check(&cache, &msg),
+                  _ANJ_EXCHANGE_CACHE_MISS);
+        ASSERT_FALSE(cache.handling_retransmission);
+    }
+}
+
+ANJ_UNIT_TEST(exchange_cache, ack_with_cached_mid_is_not_retransmission) {
+    check_ack_or_reset_mid_collision(_ANJ_COAP_UDP_TYPE_ACKNOWLEDGEMENT);
+}
+
+ANJ_UNIT_TEST(exchange_cache, reset_with_cached_mid_is_not_retransmission) {
+    check_ack_or_reset_mid_collision(_ANJ_COAP_UDP_TYPE_RESET);
+}
+
 /**
  * Returns HIT_NON_RECENT when msg_id matches one of non-recent entries
  */

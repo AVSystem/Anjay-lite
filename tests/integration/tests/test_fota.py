@@ -68,6 +68,7 @@ STATE_UPDATING = 3
 
 RESULT_INITIAL = 0
 RESULT_SUCCESS = 1
+RESULT_CONNECTION_LOST = 4
 RESULT_INTEGRITY_FAILURE = 5
 RESULT_INVALID_URI = 7
 RESULT_FAILED = 8
@@ -517,13 +518,25 @@ def test_fota_coap_pull_mode_invalid_uri(app_spawner):
             server, FW_UPDATE_RESULT) == RESULT_INVALID_URI
 
 
+def _reset_fota_with_empty_package_uri(server):
+    payload = CBOR.serialize([{
+        SenmlLabel.BASE_NAME: FW_PACKAGE_URI,
+        SenmlLabel.STRING: "",
+    }])
+
+    lwm2m_ops.write(
+        server,
+        FW_PACKAGE_URI,
+        payload,
+        format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR)
+
+
 def test_fota_coap_pull_mode_interrupted_by_empty_uri(app_spawner):
     server = servers.make_nosec_server()
     file_server_thread = _make_file_server_thread("coap")
     file_server_thread.start()
 
-    # Large enough (many blocks) that the download is still in progress by
-    # the time the empty-URI write below reaches the app.
+    # Use multiple blocks so the first response cannot finish the download.
     payload_size = 16 * DEFAULT_BLOCK_SIZE - CHECKSUM_HEADER_SIZE
     package = _build_package(_payload(payload_size))
     expected_blocks = _blocks_for_size(len(package))
@@ -535,29 +548,18 @@ def test_fota_coap_pull_mode_interrupted_by_empty_uri(app_spawner):
             with file_server_thread.file_server as file_server:
                 file_server.set_resource(FIRMWARE_PATH, package)
                 firmware_uri = file_server.get_resource_uri(FIRMWARE_PATH)
+                # Serve the first block and leave second GETs unanswered.
+                file_server.should_ignore_request = (
+                    lambda req: _request_block_number(req) > 0)
 
             lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
 
+            # Wait for download to actually start.
+            _wait_for_download_request_count(file_server_thread, expected_count=2)
             assert _read_int_resource(server, FW_STATE) == STATE_DOWNLOADING
 
-            # Writing an empty Package URI is a reset request (see
-            # dm_fw_update.c): the library calls the reset handler
-            # (aborting the download) and moves the state machine back to
-            # Idle, synchronously within this same Write. A zero-length CoAP
-            # payload accompanying a content-format option is legal per RFC
-            # 7252, but the library currently has a bug where such a Write
-            # is never dispatched to the resource write handler at all (the
-            # exchange layer only invokes it when payload_size is nonzero).
-            # As a workaround, the empty value is sent as SenML CBOR (with
-            # an explicit zero-length string), which carries a nonzero
-            # number of encoded bytes and so is unaffected by that bug.
-            abort_payload = CBOR.serialize(
-                [{ SenmlLabel.BASE_NAME: FW_PACKAGE_URI, SenmlLabel.STRING: "" }])
-            lwm2m_ops.write(
-                server,
-                FW_PACKAGE_URI,
-                abort_payload,
-                format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR)
+            # An empty Package URI cancels the download and resets its result.
+            _reset_fota_with_empty_package_uri(server)
 
             assert _read_int_resource(server, FW_STATE) == STATE_IDLE
             assert _read_int_resource(
@@ -1200,3 +1202,274 @@ def test_fota_push_mode_blockwise_integrity_failure(app_spawner):
         assert _read_int_resource(server, FW_STATE) == STATE_IDLE
         assert _read_int_resource(
             server, FW_UPDATE_RESULT) == RESULT_INTEGRITY_FAILURE
+
+
+PUSH_EXCHANGE_TIMEOUT_ADVANCE_MS = 51_000
+
+def _start_push_package_and_timeout(app, server, content, format_):
+    chunks = _split_into_blocks(content, DEFAULT_BLOCK_SIZE)
+    assert len(chunks) >= 2
+
+    first_write = msgs.Lwm2mWrite(
+        FW_PACKAGE,
+        chunks[0],
+        format=format_,
+        options=[
+            coap.Option.BLOCK1(
+                seq_num=0,
+                has_more=True,
+                block_size=DEFAULT_BLOCK_SIZE)
+        ])
+
+    server.send(first_write)
+    utils.assert_msg_equal(
+        msgs.Lwm2mContinue.matching(first_write)(),
+        server.recv())
+
+    # The default timeout for receiving the next block of a server request
+    # is 50 seconds (ANJ_EXCHANGE_SERVER_REQUEST_TIMEOUT). No subsequent
+    # block is sent, so the Push transaction times out and must be rolled back.
+    assert app.rpc.call(
+        "add_monotonic_time_offset",
+        PUSH_EXCHANGE_TIMEOUT_ADVANCE_MS) == 0
+
+    # Give the application loop enough time to process the expired exchange.
+    time.sleep(0.2)
+
+
+def test_fota_push_mode_interrupted_by_exchange_timeout(app_spawner):
+    server = _make_lwm2m_server("nosec")
+
+    payload_size = 2 * DEFAULT_BLOCK_SIZE - CHECKSUM_HEADER_SIZE
+    package = _build_package(_payload(payload_size))
+
+    with app_spawner.spawn_app() as app:
+        # Extend lifetime to ensure the exchange timeout occurs
+        # before the registration expires.
+        _register_for_push_test(app, server, "nosec", lifetime = 2 * LIFETIME)
+
+        _start_push_package_and_timeout(
+            app,
+            server,
+            package,
+            ContentFormat.APPLICATION_OCTET_STREAM)
+
+        # The timed-out transaction must leave the FOTA object ready for
+        # another download.
+        assert _read_int_resource(server, FW_STATE) == STATE_IDLE
+        assert _read_int_resource(server, FW_UPDATE_RESULT) == RESULT_INITIAL
+
+
+def test_fota_push_mode_success_after_exchange_timeout(app_spawner):
+    server = _make_lwm2m_server("nosec")
+
+    payload_size = 2 * DEFAULT_BLOCK_SIZE - CHECKSUM_HEADER_SIZE
+    package = _build_package(_payload(payload_size))
+
+    with app_spawner.spawn_app() as app:
+        # Extend lifetime to ensure the exchange timeout occurs
+        # before the registration expires.
+        _register_for_push_test(app, server, "nosec", lifetime = 2 * LIFETIME)
+
+        _start_push_package_and_timeout(
+            app,
+            server,
+            package,
+            ContentFormat.APPLICATION_OCTET_STREAM)
+
+        # Retry the entire transfer from Block1 number zero.
+        _send_push_package_blockwise(
+            server,
+            package,
+            ContentFormat.APPLICATION_OCTET_STREAM)
+
+        assert _read_int_resource(server, FW_STATE) == STATE_DOWNLOADED
+        assert _read_int_resource(
+            server, FW_UPDATE_RESULT) == RESULT_INITIAL
+
+        # Execute Update (/5/0/2).
+        lwm2m_ops.execute(server, FW_UPDATE)
+        # No reboot is expected in this test scenario.
+        _wait_until_resource_equals(server, FW_STATE, STATE_IDLE)
+        assert _read_int_resource(server, FW_UPDATE_RESULT) == RESULT_SUCCESS
+
+
+def test_fota_push_mode_rejected_write_preserves_downloaded_package(
+        app_spawner):
+    server = _make_lwm2m_server("nosec")
+    package = _build_package(_payload(128))
+
+    with app_spawner.spawn_app() as app:
+        _register_for_push_test(app, server, "nosec")
+
+        lwm2m_ops.write(
+            server,
+            FW_PACKAGE,
+            package,
+            format=ContentFormat.APPLICATION_OCTET_STREAM)
+
+        assert _read_int_resource(server, FW_STATE) == STATE_DOWNLOADED
+        assert _read_int_resource(
+            server, FW_UPDATE_RESULT) == RESULT_INITIAL
+
+        # A non-empty Package Write is illegal in DOWNLOADED state. Failure of
+        # this new transaction must not discard the previously downloaded
+        # package.
+        lwm2m_ops.write(
+            server,
+            FW_PACKAGE,
+            package,
+            format=ContentFormat.APPLICATION_OCTET_STREAM,
+            error_code=coap.Code.RES_METHOD_NOT_ALLOWED)
+
+        assert _read_int_resource(server, FW_STATE) == STATE_DOWNLOADED
+        assert _read_int_resource(
+            server, FW_UPDATE_RESULT) == RESULT_INITIAL
+
+        # Confirm that the original package is still available.
+        lwm2m_ops.execute(server, FW_UPDATE)
+        _wait_until_resource_equals(server, FW_STATE, STATE_IDLE)
+        assert _read_int_resource(
+            server, FW_UPDATE_RESULT) == RESULT_SUCCESS
+
+
+def test_fota_push_mode_explicit_reset_allows_new_transfer(app_spawner):
+    server = _make_lwm2m_server("nosec")
+    package = _build_package(_payload(128))
+
+    with app_spawner.spawn_app() as app:
+        _register_for_push_test(app, server, "nosec")
+
+        lwm2m_ops.write(
+            server,
+            FW_PACKAGE,
+            package,
+            format=ContentFormat.APPLICATION_OCTET_STREAM)
+
+        assert _read_int_resource(server, FW_STATE) == STATE_DOWNLOADED
+
+        # Setting Package to NULL ('\0') resets the Firmware Update state machine.
+        lwm2m_ops.write(
+            server,
+            FW_PACKAGE,
+            b"\x00",
+            format=ContentFormat.APPLICATION_OCTET_STREAM)
+
+        assert _read_int_resource(server, FW_STATE) == STATE_IDLE
+        assert _read_int_resource(
+            server, FW_UPDATE_RESULT) == RESULT_INITIAL
+
+        # A fresh transfer must work after the reset.
+        lwm2m_ops.write(
+            server,
+            FW_PACKAGE,
+            package,
+            format=ContentFormat.APPLICATION_OCTET_STREAM)
+
+        assert _read_int_resource(server, FW_STATE) == STATE_DOWNLOADED
+        assert _read_int_resource(
+            server, FW_UPDATE_RESULT) == RESULT_INITIAL
+
+
+def test_fota_pull_mode_explicit_reset_allows_new_transfer(app_spawner):
+    server = servers.make_nosec_server()
+    file_server_thread = _make_file_server_thread("coap")
+    file_server_thread.start()
+
+    package = _build_package(_payload(128))
+
+    try:
+        with app_spawner.spawn_app() as app:
+            _register(app, server)
+
+            with file_server_thread.file_server as file_server:
+                file_server.set_resource(FIRMWARE_PATH, package)
+                firmware_uri = file_server.get_resource_uri(FIRMWARE_PATH)
+                file_server_port = file_server._server.get_listen_port()
+
+            lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
+
+            _wait_until_resource_equals(
+                server, FW_STATE, STATE_DOWNLOADED)
+            assert _read_int_resource(
+                server, FW_UPDATE_RESULT) == RESULT_INITIAL
+
+            # Writing an empty Package URI resets the Firmware Update state
+            # machine and discards the downloaded package.
+            _reset_fota_with_empty_package_uri(server)
+
+            assert _read_int_resource(server, FW_STATE) == STATE_IDLE
+            assert _read_int_resource(
+                server, FW_UPDATE_RESULT) == RESULT_INITIAL
+            assert _read_resource(server, FW_PACKAGE_URI) == b""
+
+            # The next download uses a new client UDP socket. Rebind the file
+            # server so that it can accept traffic from the new source port.
+            with file_server_thread.file_server as file_server:
+                file_server._server.reset(file_server_port)
+
+            # A fresh Pull transfer must work after the reset.
+            lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
+
+            _wait_until_resource_equals(
+                server, FW_STATE, STATE_DOWNLOADED)
+            assert _read_int_resource(
+                server, FW_UPDATE_RESULT) == RESULT_INITIAL
+    finally:
+        file_server_thread.join()
+
+
+def test_fota_pull_mode_transaction_failure_aborts_started_download(
+        app_spawner):
+    server = servers.make_nosec_server()
+    file_server_thread = _make_file_server_thread("coap")
+    file_server_thread.start()
+
+    package = _build_package(_payload(128))
+
+    try:
+        with app_spawner.spawn_app() as app:
+            _register(app, server)
+
+            with file_server_thread.file_server as file_server:
+                file_server.set_resource(FIRMWARE_PATH, package)
+                firmware_uri = file_server.get_resource_uri(FIRMWARE_PATH)
+
+            # The first entry starts a Pull download. The second entry targets
+            # a non-existent Firmware Update Object instance, so the whole
+            # Write Composite transaction fails.
+            write = msgs.Lwm2mWriteComposite(
+                format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR,
+                content=CBOR.serialize([
+                    {
+                        SenmlLabel.NAME: FW_PACKAGE_URI,
+                        SenmlLabel.STRING: firmware_uri,
+                    },
+                    {
+                        SenmlLabel.NAME: "/5/1/1",
+                        SenmlLabel.STRING: firmware_uri,
+                    },
+                ]))
+
+            server.send(write)
+            utils.assert_msg_equal(
+                msgs.Lwm2mErrorResponse.matching(write)(
+                    code=coap.Code.RES_NOT_FOUND),
+                server.recv())
+
+            # uri_write_handler() was called for the first entry, but the
+            # subsequent transaction failure must abort that download.
+            assert _read_int_resource(server, FW_STATE) == STATE_IDLE
+            assert _read_int_resource(
+                server, FW_UPDATE_RESULT) == RESULT_CONNECTION_LOST
+
+            # Verify that transaction cleanup left the object and downloader
+            # ready for another Pull transfer.
+            lwm2m_ops.write(server, FW_PACKAGE_URI, firmware_uri)
+
+            _wait_until_resource_equals(
+                server, FW_STATE, STATE_DOWNLOADED)
+            assert _read_int_resource(
+                server, FW_UPDATE_RESULT) == RESULT_INITIAL
+    finally:
+        file_server_thread.join()

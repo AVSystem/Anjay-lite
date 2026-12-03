@@ -287,14 +287,14 @@ configure_server_cert_verification(_anj_mbedtls_ssl_socket_t *secure_socket) {
     anj_net_certificate_info_t *cert =
             &secure_socket->secure_config.security.data.cert;
 
-#        ifdef ANJ_ALLOW_INSECURE_SERVER_CERTIFICATE_SKIP
+#        ifdef ANJ_INSECURE_SKIP_SERVER_CERTIFICATE
     mbedtls_log(L_WARNING,
                 "Server certificate not set, skipping server cert "
                 "verification (INSECURE)");
     mbedtls_ssl_conf_authmode(&secure_socket->ssl_conf,
                               MBEDTLS_SSL_VERIFY_NONE);
     return 0;
-#        endif // ANJ_ALLOW_INSECURE_SERVER_CERTIFICATE_SKIP
+#        endif // ANJ_INSECURE_SKIP_SERVER_CERTIFICATE
 
     if ((cert->certificate_usage
                  == ANJ_NET_CERTIFICATE_SERVICE_CERTIFICATE_CONSTRAINT
@@ -482,29 +482,32 @@ int anj_dtls_connect(anj_net_ctx_t *ctx_,
             (_anj_mbedtls_ssl_socket_t *) ctx_;
 
     switch (secure_socket->sm_state) {
-    case _ANJ_MBEDTLS_STATE_INITIAL: {
-        if (_anj_mbedtls_load_security_credentials(secure_socket)
-                || configure_dtls_client(secure_socket)
-                || setup_ssl_ctx(secure_socket)
-#    ifdef MBEDTLS_X509_CRT_PARSE_C
-                || configure_hostname(secure_socket, hostname)
-#    endif // MBEDTLS_X509_CRT_PARSE_C
-        ) {
-            goto reset_config_and_ctx;
-        }
-
-        secure_socket->sm_state = _ANJ_MBEDTLS_STATE_CONNECTING;
-    }
-        // fallthrough
+    case _ANJ_MBEDTLS_STATE_INITIAL:
     case _ANJ_MBEDTLS_STATE_CONNECTING: {
+        // Connect UDP first so setup_ssl_ctx() can query the socket's
+        // inner MTU and pass it to Mbed TLS.
+        //
         // If Connection ID was not negotiated during the handshake and close()
-        // has been called, a new handshake is required.
+        // has been called, a new handshake is required
+        // (_ANJ_MBEDTLS_STATE_CONNECTING case).
         int ret = anj_net_connect(ANJ_NET_BINDING_UDP, secure_socket->net,
                                   hostname, port_str);
         if (anj_net_is_inprogress(ret)) {
             return ret;
         } else if (!anj_net_is_ok(ret)) {
             return -1;
+        }
+
+        if (secure_socket->sm_state == _ANJ_MBEDTLS_STATE_INITIAL) {
+            if (_anj_mbedtls_load_security_credentials(secure_socket)
+                    || configure_dtls_client(secure_socket)
+                    || setup_ssl_ctx(secure_socket)
+#    ifdef MBEDTLS_X509_CRT_PARSE_C
+                    || configure_hostname(secure_socket, hostname)
+#    endif // MBEDTLS_X509_CRT_PARSE_C
+            ) {
+                goto reset_config_and_ctx;
+            }
         }
 
         secure_socket->sm_state = _ANJ_MBEDTLS_STATE_HANDSHAKE_IN_PROGRESS;
@@ -759,23 +762,13 @@ int anj_dtls_cleanup_ctx(anj_net_ctx_t **ctx_) {
 int anj_dtls_get_inner_mtu(anj_net_ctx_t *ctx, int32_t *out_value) {
     _anj_mbedtls_ssl_socket_t *secure_socket =
             (_anj_mbedtls_ssl_socket_t *) ctx;
-    int ret = anj_net_get_inner_mtu(ANJ_NET_BINDING_UDP, secure_socket->net,
-                                    out_value);
-    if (!anj_net_is_ok(ret)) {
-        return ret;
-    }
 
-#    if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
-// When DTLS CID is enabled, overhead increases due to the CID field.
-#        define ANJ_MBEDTLS_DTLS_MTU_OVERHEAD 21
-#    else // MBEDTLS_SSL_DTLS_CONNECTION_ID
-#        define ANJ_MBEDTLS_DTLS_MTU_OVERHEAD 13
-#    endif // MBEDTLS_SSL_DTLS_CONNECTION_ID
+    *out_value =
+            mbedtls_ssl_get_max_out_record_payload(&secure_socket->ssl_ctx);
 
-    if (*out_value <= ANJ_MBEDTLS_DTLS_MTU_OVERHEAD) {
-        return -1;
+    if (*out_value < 0) {
+        return *out_value;
     }
-    *out_value = *out_value - ANJ_MBEDTLS_DTLS_MTU_OVERHEAD;
     return ANJ_NET_OK;
 }
 

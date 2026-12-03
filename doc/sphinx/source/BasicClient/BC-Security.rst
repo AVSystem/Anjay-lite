@@ -66,7 +66,7 @@ bundled POSIX UDP socket layer. Therefore, the ``ANJ_WITH_UDP`` option
 need to implement your own UDP socket compatibility layer.
 
 .. important::
-   Anjay-Lite supports mbedTLS version **3.6.7**.
+   Anjay-Lite supports mbedTLS version **3.6.8**.
 
 .. note::
    When building for Linux with the CMake files shipped with Anjay-Lite,

@@ -62,3 +62,5 @@ set(ANJ_COAP_MAX_ATTR_OPTION_SIZE 50)
 
 # persistence configuration
 set(ANJ_WITH_PERSISTENCE ON)
+
+set(ANJ_LOG_LEVEL_DEFAULT L_INFO)

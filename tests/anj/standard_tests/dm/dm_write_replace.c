@@ -349,7 +349,9 @@ ANJ_UNIT_TEST(dm_write_replace, write_no_handler) {
 
     ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_operation_begin(
             &anj, _ANJ_OP_DM_WRITE_REPLACE, false, &path));
+    ANJ_UNIT_ASSERT_EQUAL(call_counter_reset, 1);
     ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_write_entry(&anj, &record_1));
+    ANJ_UNIT_ASSERT_EQUAL(call_counter_reset, 1);
     ANJ_UNIT_ASSERT_TRUE(call_value == &record_1.value);
     ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_write_entry(&anj, &record_6));
     ANJ_UNIT_ASSERT_TRUE(call_value == &record_6.value);
@@ -745,112 +747,13 @@ ANJ_UNIT_TEST(dm_write_replace, lack_of_inst_reset_error) {
 
     anj_uri_path_t path = ANJ_MAKE_INSTANCE_PATH(1, 1);
     handlers.inst_reset = NULL;
-    ANJ_UNIT_ASSERT_EQUAL(_anj_dm_operation_begin(
-                                  &anj, _ANJ_OP_DM_WRITE_REPLACE, false, &path),
-                          ANJ_DM_ERR_METHOD_NOT_ALLOWED);
+    int result = _anj_dm_operation_begin(
+            &anj, _ANJ_OP_DM_WRITE_REPLACE, false, &path);
     handlers.inst_reset = inst_reset;
-}
-
-static anj_dm_res_t res_0_bootstrap[] = {
-    {
-        .rid = 0,
-        .kind = ANJ_DM_RES_RW,
-        .type = ANJ_DATA_TYPE_INT
-    }
-};
-
-static anj_dm_obj_inst_t obj_insts_bootstrap[2] = {
-    {
-        .iid = 0,
-        .res_count = 1,
-        .resources = res_0_bootstrap
-    },
-    {
-        .iid = ANJ_ID_INVALID,
-        .res_count = 1,
-        .resources = res_0_bootstrap
-    }
-};
-
-static anj_dm_obj_t Obj_Bootstrap = {
-    .oid = 1,
-    .insts = obj_insts_bootstrap,
-    .handlers = &handlers,
-    .max_inst_count = 2
-};
-
-ANJ_UNIT_TEST(dm_write_replace, write_with_create_instance_level) {
-    anj_t anj = { 0 };
-    _anj_dm_initialize(&anj);
-    ANJ_UNIT_ASSERT_SUCCESS(anj_dm_add_obj(&anj, &Obj_Bootstrap));
-
-    anj_io_out_entry_t record = {
-        .type = ANJ_DATA_TYPE_INT,
-        .path = ANJ_MAKE_RESOURCE_PATH(1, 1, 0)
-    };
-    anj_uri_path_t path = ANJ_MAKE_INSTANCE_PATH(1, 1);
-    ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_operation_begin(
-            &anj, _ANJ_OP_DM_WRITE_REPLACE, true, &path));
-    ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_write_entry(&anj, &record));
-    ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_operation_validate(&anj));
-    _anj_dm_operation_end(&anj, ANJ_DM_TRANSACTION_SUCCESS);
-    ANJ_UNIT_ASSERT_EQUAL(Obj_Bootstrap.insts[0].iid, 0);
-    ANJ_UNIT_ASSERT_EQUAL(Obj_Bootstrap.insts[1].iid, 1);
-    obj_insts_bootstrap[1].iid = ANJ_ID_INVALID;
-}
-
-ANJ_UNIT_TEST(dm_write_replace, write_with_create_resource_level) {
-    anj_t anj = { 0 };
-    _anj_dm_initialize(&anj);
-    ANJ_UNIT_ASSERT_SUCCESS(anj_dm_add_obj(&anj, &Obj_Bootstrap));
-
-    anj_io_out_entry_t record = {
-        .type = ANJ_DATA_TYPE_INT,
-        .path = ANJ_MAKE_RESOURCE_PATH(1, 2, 0)
-    };
-    anj_uri_path_t path = ANJ_MAKE_RESOURCE_PATH(1, 2, 0);
-    ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_operation_begin(
-            &anj, _ANJ_OP_DM_WRITE_REPLACE, true, &path));
-    ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_write_entry(&anj, &record));
-    ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_operation_validate(&anj));
-    _anj_dm_operation_end(&anj, ANJ_DM_TRANSACTION_SUCCESS);
-
-    ANJ_UNIT_ASSERT_EQUAL(Obj_Bootstrap.insts[0].iid, 0);
-    ANJ_UNIT_ASSERT_EQUAL(Obj_Bootstrap.insts[1].iid, 2);
-    obj_insts_bootstrap[1].iid = ANJ_ID_INVALID;
-}
-
-ANJ_UNIT_TEST(dm_write_replace, write_with_create_write_error) {
-    call_counter_res_write = 0;
-    anj_t anj = { 0 };
-    _anj_dm_initialize(&anj);
-    ANJ_UNIT_ASSERT_SUCCESS(anj_dm_add_obj(&anj, &Obj_Bootstrap));
-
-    anj_io_out_entry_t record = {
-        .type = ANJ_DATA_TYPE_INT,
-        .path = ANJ_MAKE_RESOURCE_PATH(1, 1, 1)
-    };
-    anj_uri_path_t path = ANJ_MAKE_INSTANCE_PATH(1, 1);
-    ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_operation_begin(
-            &anj, _ANJ_OP_DM_WRITE_REPLACE, true, &path));
-    // resource 1 does not exist, but in _anj_dm_write_entry(), NOT FOUND error
-    // is reset
-    ANJ_UNIT_ASSERT_EQUAL(_anj_dm_write_entry(&anj, &record), 0);
-    ANJ_UNIT_ASSERT_EQUAL(call_counter_res_write, 0);
-    _anj_dm_operation_end(&anj, ANJ_DM_TRANSACTION_SUCCESS);
-    ANJ_UNIT_ASSERT_EQUAL(Obj_Bootstrap.insts[0].iid, 0);
-    ANJ_UNIT_ASSERT_EQUAL(Obj_Bootstrap.insts[1].iid, 1);
-}
-
-ANJ_UNIT_TEST(dm_write_replace, write_with_create_error) {
-    anj_t anj = { 0 };
-    _anj_dm_initialize(&anj);
-    ANJ_UNIT_ASSERT_SUCCESS(anj_dm_add_obj(&anj, &Obj_Bootstrap));
-    Obj_Bootstrap.max_inst_count = 1;
-    anj_uri_path_t path = ANJ_MAKE_INSTANCE_PATH(1, 1);
-    ANJ_UNIT_ASSERT_EQUAL(_anj_dm_operation_begin(
-                                  &anj, _ANJ_OP_DM_WRITE_REPLACE, true, &path),
-                          _ANJ_DM_ERR_MEMORY);
+    ANJ_UNIT_ASSERT_EQUAL(result, ANJ_DM_ERR_METHOD_NOT_ALLOWED);
     _anj_dm_operation_end(&anj, ANJ_DM_TRANSACTION_FAILURE);
-    Obj_Bootstrap.max_inst_count = 2;
+    ANJ_UNIT_ASSERT_EQUAL(call_counter_res_write, 0);
+    ANJ_UNIT_ASSERT_EQUAL(call_counter_reset, 0);
+    ANJ_UNIT_ASSERT_EQUAL(call_counter_begin, 1);
+    ANJ_UNIT_ASSERT_EQUAL(call_counter_end, 1);
 }

@@ -57,7 +57,7 @@ The flags shown above have the following meaning:
    For more information about these flags, see the ``anjay_config.h.in`` file.
 
 .. note::
-   ``ANJ_ALLOW_INSECURE_SERVER_CERTIFICATE_SKIP`` may be enabled to allow
+   ``ANJ_INSECURE_SKIP_SERVER_CERTIFICATE`` may be enabled to allow
    certificate-based connections without configuring Server Public Key
    (``/0/x/4``). This disables server certificate verification and is intended
    only for tests. The option is disabled by default.
@@ -217,7 +217,7 @@ using the provided server certificate.
    the DTLS connection.
 
    It is possible to opt out of this requirement by enabling
-   ``ANJ_ALLOW_INSECURE_SERVER_CERTIFICATE_SKIP`` at build time. In that mode,
+   ``ANJ_INSECURE_SKIP_SERVER_CERTIFICATE`` at build time. In that mode,
    Anjay Lite accepts a missing Server Public Key during connection setup and
    disables server certificate verification. This makes the connection vulnerable
    to man-in-the-middle attacks and must not be used in production environments.

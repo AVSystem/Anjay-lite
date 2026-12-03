@@ -28,7 +28,7 @@ if ("${MBEDTLS_ROOT_DIR}" STREQUAL "")
         set(MBEDTLS_CONFIG_FLAG "--config" "${MBEDTLS_CFG_STR_ESCAPED}")
     endif()
 
-    set(MBEDTLS_VERSION_FLAG "")
+    set(MBEDTLS_VERSION_FLAG "--version" "v3.6.8")
     if (DEFINED MBEDTLS_VERSION AND NOT MBEDTLS_VERSION STREQUAL "")
         set(MBEDTLS_VERSION_FLAG "--version" "v${MBEDTLS_VERSION}")
     endif()

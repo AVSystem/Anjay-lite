@@ -46,7 +46,8 @@ typedef struct {
 /** @anj_internal_api_do_not_use */
 typedef struct {
     anj_uri_path_t path;
-    bool instance_creation_attempted;
+    // only relevant for Create operation
+    bool instance_created;
 } _anj_dm_write_ctx_t;
 
 /** @anj_internal_api_do_not_use */

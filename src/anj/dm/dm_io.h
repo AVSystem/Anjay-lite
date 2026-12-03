@@ -253,8 +253,26 @@ int _anj_dm_create_object_instance(anj_t *anj, anj_iid_t iid);
 int _anj_dm_write_entry(anj_t *anj, const anj_io_out_entry_t *record);
 
 /**
+ * Checks if a write operation is at the Object Instance level and if the
+ * record @p path points to an existing Object Instance. If so, this record
+ * write can be ignored.
+ *
+ * @param dm        Data model object to operate on.
+ * @param path      Currently processed record path.
+ *
+ * @returns
+ * - true if this record path can be ignored
+ * - false if this record path cannot be ignored
+ */
+bool _anj_dm_write_path_can_be_ignored(_anj_dm_data_model_t *dm,
+                                       const anj_uri_path_t *path);
+
+/**
  * Returns information Resource value type, might be useful when payload format
  * does not contain information about the type of data.
+ *
+ * @note If the function is unable to find a Resource or Resource Instance in
+ * the data model, then @p out_type will not be modified.
  *
  * @param      anj       Anjay object to operate on.
  * @param      path      Resource or Resource Instance path.

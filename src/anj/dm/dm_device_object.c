@@ -12,21 +12,24 @@
 #define ANJ_LOG_SOURCE_FILE_ID 19
 
 #include <assert.h>
+#include <stdint.h>
 #include <string.h>
 
+#include <anj/compat/time.h>
 #include <anj/core.h>
 #include <anj/defs.h>
 #include <anj/dm/core.h>
 #include <anj/dm/defs.h>
 #include <anj/dm/device_object.h>
 #include <anj/log.h>
+#include <anj/time.h>
 #include <anj/utils.h>
 
 #include "dm_core.h"
 
 #ifdef ANJ_WITH_DEFAULT_DEVICE_OBJ
 
-#    define ANJ_DM_DEVICE_RESOURCES_COUNT 8
+#    define ANJ_DM_DEVICE_RESOURCES_COUNT 9
 
 enum {
     RID_MANUFACTURER = 0,
@@ -35,6 +38,7 @@ enum {
     RID_FIRMWARE_VERSION = 3,
     RID_REBOOT = 4,
     RID_ERROR_CODE = 11,
+    RID_CURRENT_TIME = 13,
     RID_BINDING_MODES = 16,
     RID_SOFTWARE_VERSION = 19
 };
@@ -46,6 +50,7 @@ enum {
     RID_FIRMWARE_VERSION_IDX,
     RID_REBOOT_IDX,
     RID_ERROR_CODE_IDX,
+    RID_CURRENT_TIME_IDX,
     RID_BINDING_MODES_IDX,
     RID_SOFTWARE_VERSION_IDX,
     _RID_LAST
@@ -92,6 +97,11 @@ static const anj_dm_res_t RES[ANJ_DM_DEVICE_RESOURCES_COUNT] = {
         .kind = ANJ_DM_RES_RM,
         .max_inst_count = ANJ_ARRAY_SIZE(RES_INST),
         .insts = RES_INST
+    },
+    [RID_CURRENT_TIME_IDX] = {
+        .rid = RID_CURRENT_TIME,
+        .type = ANJ_DATA_TYPE_TIME,
+        .kind = ANJ_DM_RES_RW
     },
     [RID_BINDING_MODES_IDX] = {
         .rid = RID_BINDING_MODES,
@@ -160,6 +170,14 @@ static int res_read(anj_t *anj,
     case RID_FIRMWARE_VERSION:
         out_value->bytes_or_string.data = ctx->firmware_version;
         break;
+    case RID_CURRENT_TIME: {
+        int64_t elapsed_seconds = anj_time_duration_to_scalar(
+                anj_time_monotonic_diff(anj_time_monotonic_now(),
+                                        ctx->current_time_set_at),
+                ANJ_TIME_UNIT_S);
+        out_value->time_value = ctx->current_time + elapsed_seconds;
+        break;
+    }
     case RID_BINDING_MODES:
         out_value->bytes_or_string.data = ctx->binding_modes;
         break;
@@ -178,8 +196,30 @@ static int res_read(anj_t *anj,
     return 0;
 }
 
+static int res_write(anj_t *anj,
+                     const anj_dm_obj_t *obj,
+                     anj_iid_t iid,
+                     anj_rid_t rid,
+                     anj_riid_t riid,
+                     const anj_res_value_t *value) {
+    (void) anj;
+    (void) iid;
+    (void) riid;
+
+    anj_dm_device_obj_t *ctx = ANJ_CONTAINER_OF(obj, anj_dm_device_obj_t, obj);
+    switch (rid) {
+    case RID_CURRENT_TIME:
+        ctx->current_time = value->time_value;
+        ctx->current_time_set_at = anj_time_monotonic_now();
+        return 0;
+    default:
+        return ANJ_DM_ERR_NOT_FOUND;
+    }
+}
+
 static const anj_dm_handlers_t HANDLERS = {
     .res_read = res_read,
+    .res_write = res_write,
     .res_execute = res_execute
 };
 
@@ -202,6 +242,8 @@ int anj_dm_device_obj_install(anj_t *anj,
     device_obj->firmware_version = obj_init->firmware_version;
     device_obj->software_version = obj_init->software_version;
     device_obj->binding_modes = ANJ_SUPPORTED_BINDING_MODES;
+    device_obj->current_time = obj_init->current_time;
+    device_obj->current_time_set_at = anj_time_monotonic_now();
 
     device_obj->inst.resources = RES;
     device_obj->inst.res_count = ANJ_DM_DEVICE_RESOURCES_COUNT;

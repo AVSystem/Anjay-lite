@@ -119,7 +119,7 @@ define_overridable_option(ANJ_MBEDTLS_MAX_TRUST_STORE_CERTIFICATE_SIZE STRING 25
 # security configuration
 define_overridable_option(ANJ_WITH_SECURITY BOOL ON "Enable security support")
 define_overridable_option(ANJ_WITH_CERTIFICATES BOOL OFF "Enable certificates support")
-define_overridable_option(ANJ_ALLOW_INSECURE_SERVER_CERTIFICATE_SKIP BOOL OFF "Allow certificate-based DTLS connections without a configured server certificate")
+define_overridable_option(ANJ_INSECURE_SKIP_SERVER_CERTIFICATE BOOL OFF "Skip server certificate verification in certificate-based DTLS connections")
 define_overridable_option(ANJ_WITH_EXTERNAL_CRYPTO_STORAGE BOOL OFF "Enable external crypto storage API")
 define_overridable_option(ANJ_WITH_EXTERNAL_SIGNING BOOL OFF "Enable support for externally performed signing operations")
 
@@ -164,7 +164,7 @@ define_overridable_option(ANJ_WITH_LWM2M12 BOOL ON "Enable LwM2M protocol versio
 define_overridable_option(ANJ_WITH_CUSTOM_CONVERSION_FUNCTIONS BOOL ON "Enable custom string<->number conversion function")
 define_overridable_option(ANJ_PLATFORM_BIG_ENDIAN BOOL OFF "Define platform endianess as big endian")
 
-define_overridable_option(MBEDTLS_VERSION STRING "" "MbedTLS version to use when MBEDTLS_ROOT_DIR is not set, default is 3.6.7")
+define_overridable_option(MBEDTLS_VERSION STRING "" "MbedTLS version to use when MBEDTLS_ROOT_DIR is not set, default is 3.6.8")
 define_overridable_option(MBEDTLS_ROOT_DIR STRING "" "Path to MbedTLS root directory (if not set, MbedTLS will be fetched from GitHub)")
 
 set(repo_root "${CMAKE_CURRENT_LIST_DIR}/..")

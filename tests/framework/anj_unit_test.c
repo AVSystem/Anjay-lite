@@ -100,6 +100,7 @@ typedef struct {
 typedef struct {
     const char *test_name;
     unit_test_ptr_t unit_test;
+    bool failed;
 } unit_test_element_t;
 
 static list_t _suites_list;
@@ -611,6 +612,7 @@ static int execute_unit_tests(list_t *tests_list,
             printf("Test passed\n\n");
         } else {
             result = 1;
+            element->failed = true;
             ansi_format(COLORS_RED, false);
             printf("Test failed\n\n");
         }
@@ -632,6 +634,25 @@ static int execute_unit_tests(list_t *tests_list,
     *out_passed = passed_test_count;
     *out_total = test_count;
     return result;
+}
+
+static void print_failed_tests(void) {
+    for (const node_t *suite_n = _suites_list.head; suite_n;
+         suite_n = suite_n->next) {
+        const suite_element_t *suite =
+                (const suite_element_t *) suite_n->element;
+        for (const node_t *test_n = suite->unit_tests.head; test_n;
+             test_n = test_n->next) {
+            const unit_test_element_t *test =
+                    (const unit_test_element_t *) test_n->element;
+            if (test->failed) {
+                print_suite_name(suite->suite_name);
+                ansi_format(COLORS_RED, false);
+                printf(" %s\n", test->test_name);
+                ansi_reset();
+            }
+        }
+    }
 }
 
 static void remove_suite(void *element) {
@@ -690,6 +711,12 @@ int main(int argc, char *argv[]) {
     ansi_format((result == 0) ? COLORS_GREEN : COLORS_RED, true);
     printf("%zu/%zu passed\n\n", passed_tests, total_tests);
     ansi_reset();
+
+    if (result) {
+        printf("Failed tests:\n");
+        print_failed_tests();
+        printf("\n");
+    }
 
     free_list(&_suites_list);
     return result;

@@ -104,11 +104,14 @@ follows:
 Skipping the verification of the server public key
 --------------------------------------------------
 
-Anjay Lite allows the application to skip the verification of the
-server certificate using
-``ANJ_ALLOW_INSECURE_SERVER_CERTIFICATE_SKIP`` configuration option. In that mode,
-Anjay Lite accepts a empty Server Public Key resource in the Security object and
-disables server certificate verification.
+Anjay Lite allows the application to skip the verification of the server certificate
+using ``ANJ_INSECURE_SKIP_SERVER_CERTIFICATE`` configuration option.
+In that mode, Anjay Lite accepts a empty Server Public Key resource in the
+Security object and disables server certificate verification.
+
+.. warning::
+   With this option enabled, the verification will be skipped even if the cerficate
+   is actually provided. Server Public Key Resource is simply ignored.
 
 .. warning::
    This makes the connection vulnerable

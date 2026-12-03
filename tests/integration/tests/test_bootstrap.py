@@ -839,3 +839,316 @@ def test_bootstrap_with_blockwise_registration(app_spawner):
             b"</5>;ver=1.0,</5/0>,"
             b"</1234>;ver=1.1,</1234/0>,</1234/1>,</1234/2>"
         )
+
+#################### Bootstrap Write with Object Path ####################
+
+# Helper function to generate the payload for writing to the test object.
+def _test_object_write_payload(instances):
+    entries = []
+    for iid, (value, text) in instances.items():
+        entries.append({SenmlLabel.NAME: f"/1234/{iid}/2/0",
+                        SenmlLabel.VALUE: value})
+        if text is not None:
+            entries.append({SenmlLabel.NAME: f"/1234/{iid}/4",
+                            SenmlLabel.STRING: text})
+    return CBOR.serialize(entries)
+
+
+# Send all Object Instances in a single object-level Bootstrap Write request.
+def _write_test_object_instances(bootstrap_server, instances):
+    _send_bootstrap_write_and_expect_changed(
+        bootstrap_server, "/1234", _test_object_write_payload(instances))
+
+# Helper function to assert the state of the test object on the server.
+# It reads the whole object and verifies that its state matches the expected instances.
+def _assert_test_object_state(server, instances):
+    labels = ("first", "second", "third", "fourth", "fifth", "sixth")
+    entries = []
+    for iid, (value, text) in sorted(instances.items()):
+        entries.extend([
+            {SenmlLabel.NAME: f"/{iid}/0", SenmlLabel.VALUE: float(iid)},
+            {SenmlLabel.NAME: f"/{iid}/1",
+             SenmlLabel.STRING: labels[iid] if iid < len(labels) else ""}
+        ])
+        # A scalar describes RIID 0; a mapping describes all Resource Instances.
+        resource_instances = value if isinstance(value, dict) else {0: value}
+        entries.extend(
+            {SenmlLabel.NAME: f"/{iid}/2/{riid}", SenmlLabel.VALUE: ri_value}
+            for riid, ri_value in sorted(resource_instances.items()))
+        entries.append(
+            {SenmlLabel.NAME: f"/{iid}/4", SenmlLabel.STRING: text})
+    entries[0] = {SenmlLabel.BASE_NAME: "/1234", **entries[0]}
+    # Reading the whole object also detects unexpected surviving instances.
+    lwm2m_ops.read(server, "/1234",
+                   format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR,
+                   content=CBOR.serialize(entries))
+
+# Test that a single Bootstrap Write updates an existing instance without
+# resetting omitted resources, creates a new one, and preserves other instances.
+def test_bootstrap_write_object_updates_and_creates_instances(app_spawner):
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
+
+    with app_spawner.spawn_app() as app:
+        _init_app_with_bootstrap_nosec_server(app, bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
+
+        _send_bootstrap_write_text_and_expect_changed(
+            bootstrap_server, "/1234/0/4", b"old")
+        # Update IID 0 and create IID 3; IID 0's omitted string is preserved.
+        _send_bootstrap_write_and_expect_changed(
+            bootstrap_server, "/1234",
+            _test_object_write_payload({0: (42, None), 3: (84, "new")}))
+
+        _complete_bootstrap_and_register_to_nosec_server(
+            bootstrap_server, regular_server)
+        _assert_test_object_state(
+            regular_server,
+            {0: (42, "old"), 1: (0, ""), 2: (0, ""), 3: (84, "new")})
+
+# Test that one object-level Bootstrap Write creates two instances in descending
+# IID order, preserving the existing instances.
+def test_bootstrap_write_object_creates_two_instances(app_spawner):
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
+    instances = {5: (84, "beta"), 3: (42, "alpha")}
+
+    with app_spawner.spawn_app() as app:
+        _init_app_with_bootstrap_nosec_server(app, bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
+
+        _write_test_object_instances(bootstrap_server, instances)
+        _complete_bootstrap_and_register_to_nosec_server(
+            bootstrap_server, regular_server)
+        _assert_test_object_state(
+            regular_server, {0: (0, ""), 1: (0, ""), 2: (0, ""), **instances})
+
+# Test that a Bootstrap Write fails when all object slots are occupied and can
+# succeed after the object is deleted.
+def test_bootstrap_write_object_no_space_then_retry(app_spawner):
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
+    expected = {3: (42, "alpha"), 5: (84, "beta")}
+
+    with app_spawner.spawn_app() as app:
+        _init_app_with_bootstrap_nosec_server(app, bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
+
+        # Fill all six slots in a single request, updating existing instances
+        # and creating the missing ones.
+        _write_test_object_instances(
+            bootstrap_server,
+            {iid: (100 + iid, None) for iid in range(6)})
+
+        # The seventh creation must fail.
+        lwm2m_ops.write(
+            bootstrap_server, "/1234",
+            _test_object_write_payload({6: (106, None)}),
+            format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR,
+            error_code=coap.Code.RES_INTERNAL_SERVER_ERROR)
+
+        # The successful Write remains part of the Bootstrap transaction.
+        # Remove its instances explicitly before retrying with the intended state.
+        lwm2m_ops.delete(bootstrap_server, "/1234")
+        _write_test_object_instances(bootstrap_server, expected)
+        _complete_bootstrap_and_register_to_nosec_server(
+            bootstrap_server, regular_server)
+        _assert_test_object_state(regular_server, expected)
+
+# Test that a single Bootstrap Write exceeding capacity is rolled back when
+# Bootstrap times out.
+def test_bootstrap_write_object_no_space_timeout_rolls_back(app_spawner):
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
+    original = {0: (0, ""), 1: (0, ""), 2: (0, "")}
+
+    with app_spawner.spawn_app() as app:
+        _init_app_with_bootstrap_nosec_server(
+            app, bootstrap_server,
+            bootstrap_config={"retry_count": 1,
+                              "retry_timeout_s": 2,
+                              "bootstrap_timeout_s": 2})
+        bootstrap.handle_request(bootstrap_server)
+
+        # Write all seven instances in one request, exceeding capacity at IID 6.
+        lwm2m_ops.write(
+            bootstrap_server, "/1234",
+            _test_object_write_payload(
+                {iid: (100 + iid, None) for iid in range(7)}),
+            format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR,
+            error_code=coap.Code.RES_INTERNAL_SERVER_ERROR)
+
+        # A failed Write does not end the Bootstrap transaction. Let the session
+        # time out so transaction_end restores the state from transaction_begin.
+        time.sleep(3)
+        bootstrap_server.reset()
+        bootstrap.handle_request(bootstrap_server)
+        _complete_bootstrap_and_register_to_nosec_server(
+            bootstrap_server, regular_server)
+        # Check both restored values and the absence of newly created instances.
+        _assert_test_object_state(regular_server, original)
+
+# Test that writing to multiple resource instances via bootstrap write with
+# resource path provided, preserves omitted Resource Instances.
+def test_bootstrap_write_multiple_resource_preserves_instances(app_spawner):
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
+
+    with app_spawner.spawn_app() as app:
+        _init_app_with_bootstrap_nosec_server(app, bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
+        _send_bootstrap_write_and_expect_changed(
+            bootstrap_server, "/1234/0/2", CBOR.serialize([
+                {SenmlLabel.NAME: "/1234/0/2/0", SenmlLabel.VALUE: 11},
+                {SenmlLabel.NAME: "/1234/0/2/7", SenmlLabel.VALUE: 22}
+            ]))
+        _send_bootstrap_write_and_expect_changed(
+            bootstrap_server, "/1234/0/2", CBOR.serialize([
+                {SenmlLabel.NAME: "/1234/0/2/0", SenmlLabel.VALUE: 44}
+            ]))
+
+        _complete_bootstrap_and_register_to_nosec_server(
+            bootstrap_server, regular_server)
+        _assert_test_object_state(
+            regular_server, {0: ({0: 44, 7: 22}, ""), 1: (0, ""), 2: (0, "")})
+
+# Test that a timed-out Bootstrap session rolls back updates and creations
+# from a single object-level Bootstrap Write request.
+def test_bootstrap_write_object_timeout_rolls_back(app_spawner):
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
+    original = {0: (11, "old0"), 1: (22, "old1"), 2: (33, "old2")}
+
+    with app_spawner.spawn_app() as app:
+        _init_app_with_bootstrap_nosec_server(
+            app, bootstrap_server,
+            bootstrap_config={"retry_count": 1,
+                              "retry_timeout_s": 2,
+                              "bootstrap_timeout_s": 2})
+        bootstrap.handle_request(bootstrap_server)
+        _complete_bootstrap_and_register_to_nosec_server(
+            bootstrap_server, regular_server)
+
+        # Set the committed state before starting the transaction to roll back.
+        for iid, (value, text) in original.items():
+            lwm2m_ops.write(regular_server, f"/1234/{iid}/2/0",
+                            str(value).encode(), format=ContentFormat.TEXT_PLAIN)
+            lwm2m_ops.write(regular_server, f"/1234/{iid}/4",
+                            text.encode(), format=ContentFormat.TEXT_PLAIN)
+        _assert_test_object_state(regular_server, original)
+
+        bootstrap_server.reset()
+        _trigger_bootstrap_request(regular_server)
+        lwm2m_ops.handle_deregister(regular_server)
+        regular_server.reset()
+        bootstrap.handle_request(bootstrap_server)
+        _write_test_object_instances(
+            bootstrap_server,
+            {0: (99, "new0"), 3: (42, "alpha"), 5: (84, "beta")})
+
+        # No Finish: the whole Bootstrap transaction must be rolled back.
+        time.sleep(3)
+        bootstrap_server.reset()
+        bootstrap.handle_request(bootstrap_server)
+        bootstrap.finish(bootstrap_server)
+        lwm2m_ops.handle_register(regular_server)
+        _assert_test_object_state(regular_server, original)
+
+# Test that a single object-level Bootstrap Write request provisions Security
+# Object instances needed to register.
+def test_bootstrap_write_security_object_level_and_register(app_spawner):
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
+
+    with app_spawner.spawn_app() as app:
+        _init_app_with_bootstrap_nosec_server(app, bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
+
+        # Update the Bootstrap account and create the regular account in one
+        # object-level request.
+        security_payload = CBOR.serialize([
+            {SenmlLabel.NAME: "/0/0/0",
+             SenmlLabel.STRING: servers.get_server_uri(bootstrap_server)},
+            {SenmlLabel.NAME: "/0/0/1", SenmlLabel.BOOL: True},
+            {SenmlLabel.NAME: "/0/0/2",
+             SenmlLabel.VALUE: SECURITY_MODE_NOSEC},
+            {SenmlLabel.NAME: "/0/1/0",
+             SenmlLabel.STRING: servers.get_server_uri(regular_server)},
+            {SenmlLabel.NAME: "/0/1/1", SenmlLabel.BOOL: False},
+            {SenmlLabel.NAME: "/0/1/2",
+             SenmlLabel.VALUE: SECURITY_MODE_NOSEC},
+            {SenmlLabel.NAME: "/0/1/10", SenmlLabel.VALUE: REGULAR_SSID}
+        ])
+        _send_bootstrap_write_and_expect_changed(
+            bootstrap_server, "/0", security_payload)
+        _send_bootstrap_write_and_expect_changed(
+            bootstrap_server, "/1/0", CBOR.serialize([
+                {SenmlLabel.NAME: "/1/0/0", SenmlLabel.VALUE: REGULAR_SSID},
+                {SenmlLabel.NAME: "/1/0/1", SenmlLabel.VALUE: LIFETIME},
+                {SenmlLabel.NAME: "/1/0/6", SenmlLabel.BOOL: False},
+                {SenmlLabel.NAME: "/1/0/7", SenmlLabel.STRING: "U"}
+            ]))
+
+        # Do not use the provisioning helper here: it would rewrite Security.
+        bootstrap.finish(bootstrap_server)
+        lwm2m_ops.handle_register(regular_server)
+
+        # Verify that the updated Bootstrap account remains usable as well.
+        bootstrap_server.reset()
+        _trigger_bootstrap_request(regular_server)
+        lwm2m_ops.handle_deregister(regular_server)
+        regular_server.reset()
+        bootstrap.handle_request(bootstrap_server)
+        bootstrap.finish(bootstrap_server)
+        lwm2m_ops.handle_register(regular_server)
+
+
+#################### Bootstrap Delete Operation ####################
+
+def test_bootstrap_delete(app_spawner):
+    bootstrap_server = servers.make_nosec_server()
+    regular_server = servers.make_nosec_server()
+
+    def assert_discovered_instances(instance_ids):
+        request = msgs.Lwm2mDiscover("/1234")
+        bootstrap_server.send(request)
+        response = bootstrap_server.recv()
+        utils.assert_msg_equal(
+            msgs.Lwm2mContent.matching(request)(
+                format=ContentFormat.APPLICATION_LINK,
+                content=response.content),
+            response)
+        links = {link.strip().split(";", 1)[0]
+                 for link in response.content.decode().split(",")}
+        assert links == {"</>", "</1234>"} | {
+            f"</1234/{iid}>" for iid in instance_ids}
+
+    with app_spawner.spawn_app() as app:
+        _init_app_with_bootstrap_nosec_server(app, bootstrap_server)
+        bootstrap.handle_request(bootstrap_server)
+
+        _write_test_object_instances(
+            bootstrap_server, {
+                0: (11, "alpha"),
+                1: (22, "beta"),
+                2: (33, "gamma"),
+                3: (44, "delta"),
+                4: (55, "epsilon"),
+            })
+
+        # Delete one instance, then all remaining instances of the object.
+        assert_discovered_instances({0, 1, 2, 3, 4})
+        lwm2m_ops.delete(bootstrap_server, "/1234/1")
+        assert_discovered_instances({0, 2, 3, 4})
+
+        lwm2m_ops.delete(bootstrap_server, "/1234")
+        assert_discovered_instances(set())
+
+        # An instance-level Write must not remove any surviving instances.
+        expected = {1: (42, "recreated")}
+        _send_bootstrap_write_and_expect_changed(
+            bootstrap_server, "/1234/1",
+            _test_object_write_payload(expected))
+        _complete_bootstrap_and_register_to_nosec_server(
+            bootstrap_server, regular_server)
+        _assert_test_object_state(regular_server, expected)

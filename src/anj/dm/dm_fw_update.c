@@ -211,6 +211,8 @@ static void reset(anj_t *anj, anj_dm_fw_update_entity_ctx_t *entity_ctx) {
     entity_ctx->repr.user_handlers->reset_handler(entity_ctx->repr.user_ptr);
     entity_ctx->repr.state = ANJ_DM_FW_UPDATE_STATE_IDLE;
     fw_data_model_changed(anj, entity_ctx, ANJ_DM_FW_UPDATE_RID_STATE);
+    entity_ctx->repr.reset_on_transaction_failure = false;
+    entity_ctx->repr.reset_requested = false;
 
 #    ifdef ANJ_FOTA_WITH_PUSH_METHOD
     entity_ctx->repr.write_start_called = false;
@@ -246,11 +248,10 @@ static int res_write(anj_t *anj,
 
         // handle state machine reset with an empty write
         if (is_reset_request_package(value)) {
-            entity->repr.result = ANJ_DM_FW_UPDATE_RESULT_INITIAL;
-            dm_log(L_INFO, "Reset request received");
-            reset(anj, entity);
-            fw_data_model_changed(anj, entity,
-                                  ANJ_DM_FW_UPDATE_RID_UPDATE_RESULT);
+            // Reset can't be undone, so handle it in transaction callback to be
+            // sure that it will be executed only if the transaction is
+            // successful.
+            entity->repr.reset_requested = true;
             return 0;
         }
 
@@ -263,6 +264,11 @@ static int res_write(anj_t *anj,
 
         anj_dm_fw_update_result_t result;
 
+        /*
+         * From this point, failure of the current transaction requires cleaning
+         * up the Push download.
+         */
+        entity->repr.reset_on_transaction_failure = true;
         // handle first chunk if needed
         if (!entity->repr.write_start_called) {
             dm_log(L_INFO, "Starting Push-mode download");
@@ -323,11 +329,10 @@ static int res_write(anj_t *anj,
 
         // handle state machine reset with an empty write
         if (is_reset_request_uri(value)) {
-            entity->repr.result = ANJ_DM_FW_UPDATE_RESULT_INITIAL;
-            dm_log(L_INFO, "Reset request received");
-            reset(anj, entity);
-            fw_data_model_changed(anj, entity,
-                                  ANJ_DM_FW_UPDATE_RID_UPDATE_RESULT);
+            // Reset can't be undone, so handle it in transaction callback to be
+            // sure that it will be executed only if the transaction is
+            // successful.
+            entity->repr.reset_requested = true;
             return 0;
         }
 
@@ -342,6 +347,9 @@ static int res_write(anj_t *anj,
         if (res) {
             return res;
         }
+
+        entity->repr.reset_on_transaction_failure = true;
+
         if (!last_chunk) {
             return 0;
         }
@@ -456,8 +464,8 @@ static int res_execute(anj_t *anj,
         if (result) {
             entity->repr.result = ANJ_DM_FW_UPDATE_RESULT_FAILED;
             entity->repr.state = ANJ_DM_FW_UPDATE_STATE_IDLE;
-            fw_data_model_changed(
-                    anj, entity, ANJ_DM_FW_UPDATE_RID_UPDATE_RESULT);
+            fw_data_model_changed(anj, entity,
+                                  ANJ_DM_FW_UPDATE_RID_UPDATE_RESULT);
             fw_data_model_changed(anj, entity, ANJ_DM_FW_UPDATE_RID_STATE);
             return ANJ_DM_ERR_INTERNAL;
         }
@@ -471,10 +479,45 @@ static int res_execute(anj_t *anj,
     return 0;
 }
 
+static void transaction_end(anj_t *anj,
+                            const anj_dm_obj_t *obj,
+                            anj_dm_transaction_result_t result) {
+    anj_dm_fw_update_entity_ctx_t *entity =
+            ANJ_CONTAINER_OF(obj, anj_dm_fw_update_entity_ctx_t, obj);
+
+    bool explicit_reset = result == ANJ_DM_TRANSACTION_SUCCESS
+                          && entity->repr.reset_requested;
+    // justification: failed/invalid write during ongoing fota pull will not
+    // triger a reset
+    bool rollback_reset = result == ANJ_DM_TRANSACTION_FAILURE
+                          && entity->repr.reset_on_transaction_failure;
+    entity->repr.reset_requested = false;
+    entity->repr.reset_on_transaction_failure = false;
+
+    if (explicit_reset) {
+        dm_log(L_INFO, "Reset request received");
+        entity->repr.result = ANJ_DM_FW_UPDATE_RESULT_INITIAL;
+        fw_data_model_changed(anj, entity, ANJ_DM_FW_UPDATE_RID_UPDATE_RESULT);
+        reset(anj, entity);
+    } else if (rollback_reset) {
+        // update result resource should only be set
+        // in fota push
+        if (entity->repr.state == ANJ_DM_FW_UPDATE_STATE_DOWNLOADING
+                && entity->repr.result == ANJ_DM_FW_UPDATE_RESULT_INITIAL) {
+            entity->repr.result = ANJ_DM_FW_UPDATE_RESULT_CONNECTION_LOST;
+            fw_data_model_changed(anj, entity,
+                                  ANJ_DM_FW_UPDATE_RID_UPDATE_RESULT);
+        }
+        dm_log(L_INFO, "Resetting firmware download after transaction failure");
+        reset(anj, entity);
+    }
+}
+
 static const anj_dm_handlers_t HANDLERS = {
     .res_read = res_read,
     .res_write = res_write,
-    .res_execute = res_execute
+    .res_execute = res_execute,
+    .transaction_end = transaction_end
 };
 
 int anj_dm_fw_update_object_install(anj_t *anj,
@@ -544,8 +587,8 @@ int anj_dm_fw_update_object_set_download_result(
     if (result != ANJ_DM_FW_UPDATE_RESULT_SUCCESS) {
         entity_ctx->repr.result = (int8_t) result;
         reset(anj, entity_ctx);
-        fw_data_model_changed(
-                anj, entity_ctx, ANJ_DM_FW_UPDATE_RID_UPDATE_RESULT);
+        fw_data_model_changed(anj, entity_ctx,
+                              ANJ_DM_FW_UPDATE_RID_UPDATE_RESULT);
         return 0;
     }
     entity_ctx->repr.result = ANJ_DM_FW_UPDATE_RESULT_INITIAL;

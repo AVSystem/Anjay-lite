@@ -57,25 +57,7 @@ PYBIND11_MODULE(pymbedtls, m) {
                  py::arg("security"),
                  py::arg("debug") = false,
                  py::arg("connection_id") = "",
-                 py::arg("server_support_cid") = true)
-            .def_static("supports_connection_id",
-                        []() -> bool {
-#if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
-                            return true;
-#else
-                            return false;
-#endif
-                        })
-            .def_static("supports_TLS_1_3",
-                        []() -> bool {
-#if defined(MBEDTLS_SSL_PROTO_TLS1_3)
-                            return true;
-#else
-                            return false;
-#endif
-                        })
-            .def_static("mbedtls_version",
-                        []() -> uint32_t { return MBEDTLS_VERSION_NUMBER; });
+                 py::arg("server_support_cid") = true);
 
     py::class_<ServerSocket>(m, "ServerSocket")
             .def(py::init<shared_ptr<Context>, py::object>(),
@@ -97,6 +79,8 @@ PYBIND11_MODULE(pymbedtls, m) {
                          py::arg("handshake_timeouts_s") = py::none())
                     .def("send", &Socket::send)
                     .def("sendall", &Socket::send)
+                    .def("send_alert", &Socket::send_alert,
+                         py::arg("level"), py::arg("description"))
                     .def("sendto", &method_unimplemented<string, py::object>)
                     .def("recv", &Socket::recv)
                     .def("recv_into", &method_unimplemented<py::object>)

@@ -81,6 +81,8 @@ int _anj_dm_get_entity_ptrs(_anj_dm_data_model_t *dm,
                             const anj_uri_path_t *path,
                             _anj_dm_entity_ptrs_t *out_ptrs);
 
+bool _anj_dm_path_exists(_anj_dm_data_model_t *dm, const anj_uri_path_t *path);
+
 #    ifndef NDEBUG
 int _anj_dm_check_obj_instance(const anj_dm_obj_t *obj,
                                const anj_dm_obj_inst_t *inst);
@@ -91,6 +93,12 @@ int _anj_dm_check_obj(const anj_dm_obj_t *obj);
 static inline bool _anj_dm_is_multi_instance_resource(anj_dm_res_kind_t kind) {
     return kind == ANJ_DM_RES_RM || kind == ANJ_DM_RES_WM
            || kind == ANJ_DM_RES_RWM;
+}
+
+static inline bool
+_anj_dm_is_bootstrap_write_operation(const _anj_dm_data_model_t *dm) {
+    return dm->bootstrap_operation
+           && dm->operation == _ANJ_OP_DM_WRITE_PARTIAL_UPDATE;
 }
 
 const anj_dm_obj_t *_anj_dm_find_obj(const _anj_dm_data_model_t *dm,

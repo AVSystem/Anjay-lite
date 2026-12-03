@@ -124,6 +124,12 @@ void _anj_exchange_cache_add(_anj_exchange_cache_t *ctx,
 
 int _anj_exchange_cache_check(_anj_exchange_cache_t *ctx,
                               const _anj_coap_msg_t *msg) {
+    // Do not check ACK and RST messages - they are responses to our requests.
+    if (msg->coap_binding_data.type == _ANJ_COAP_UDP_TYPE_ACKNOWLEDGEMENT
+            || msg->coap_binding_data.type == _ANJ_COAP_UDP_TYPE_RESET) {
+        return _ANJ_EXCHANGE_CACHE_MISS;
+    }
+
     // free slots with expired entries
     anj_time_monotonic_t time_now = anj_time_monotonic_now();
     drop_expired(ctx, time_now);

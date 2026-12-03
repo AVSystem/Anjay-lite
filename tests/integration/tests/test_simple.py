@@ -45,19 +45,19 @@ def test_app_sends_register_lifetime(app_spawner):
     [
         {
             'ANJ_LOG_LEVEL_DEFAULT': 'L_TRACE',
-            'MBEDTLS_VERSION': '3.6.5',
+            'MBEDTLS_VERSION': '3.6.6',
         },
         {
             'ANJ_LOG_LEVEL_DEFAULT': 'L_TRACE',
-            'MBEDTLS_VERSION': '3.6.6'
+            'MBEDTLS_VERSION': '3.6.7'
         },
         {
             'ANJ_LOG_LEVEL_DEFAULT': 'L_TRACE',
-            'MBEDTLS_VERSION': '3.6.7',
+            'MBEDTLS_VERSION': '3.6.8',
         },
         {
             'ANJ_LOG_LEVEL_DEFAULT': 'L_TRACE',
-            'MBEDTLS_VERSION': '3.6.7',
+            'MBEDTLS_VERSION': '3.6.8',
             # TODO: implement elegant way to pass this config from special field of app_config in EMB#5581
             'MBEDTLS_CFG_STR': 'MBEDTLS_SSL_DTLS_CONNECTION_ID=OFF;MBEDTLS_SSL_DTLS_CONNECTION_ID_COMPAT=OFF',
 

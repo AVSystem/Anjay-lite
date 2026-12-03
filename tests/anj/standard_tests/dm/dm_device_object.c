@@ -18,6 +18,7 @@
 
 #include "../../../../src/anj/dm/dm_io.h"
 #include "../../../../src/anj/io/io.h"
+#include "../mock/time_api_mock.h"
 
 #include <anj_unit_test.h>
 
@@ -213,6 +214,49 @@ ANJ_UNIT_TEST(dm_device_object, resources_read) {
                                      SOFTWARE_VERSION_STR,
                                      out_record,
                                      out_res_count);
+}
+
+static void assert_current_time(anj_t *anj, int64_t expected) {
+    anj_uri_path_t path = ANJ_MAKE_RESOURCE_PATH(3, 0, 13);
+    ANJ_UNIT_ASSERT_SUCCESS(
+            _anj_dm_operation_begin(anj, _ANJ_OP_DM_READ, false, &path));
+    size_t count = 0;
+    _anj_dm_get_readable_res_count(anj, &count);
+    ANJ_UNIT_ASSERT_EQUAL(count, 1);
+    anj_io_out_entry_t out_record = { 0 };
+    ANJ_UNIT_ASSERT_EQUAL(_anj_dm_get_read_entry(anj, &out_record),
+                          _ANJ_DM_LAST_RECORD);
+    ANJ_UNIT_ASSERT_TRUE(anj_uri_path_equal(&out_record.path, &path));
+    ANJ_UNIT_ASSERT_EQUAL(out_record.type, ANJ_DATA_TYPE_TIME);
+    ANJ_UNIT_ASSERT_EQUAL(out_record.value.time_value, expected);
+    _anj_dm_operation_end(anj, ANJ_DM_TRANSACTION_SUCCESS);
+}
+
+ANJ_UNIT_TEST(dm_device_object, current_time_read_write) {
+    mock_time_reset();
+    DM_INITIALIZE_BASIC(anj);
+    anj_dm_device_object_init_t init = {
+        .current_time = 1700000000
+    };
+    ANJ_UNIT_ASSERT_SUCCESS(
+            anj_dm_device_obj_install(&anj, &device_obj, &init));
+
+    mock_time_advance_monotonic(anj_time_duration_new(10, ANJ_TIME_UNIT_S));
+    assert_current_time(&anj, 1700000010);
+
+    anj_io_out_entry_t record = {
+        .path = ANJ_MAKE_RESOURCE_PATH(3, 0, 13),
+        .type = ANJ_DATA_TYPE_TIME,
+        .value.time_value = 1800000000
+    };
+    ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_operation_begin(
+            &anj, _ANJ_OP_DM_WRITE_PARTIAL_UPDATE, false, &record.path));
+    ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_write_entry(&anj, &record));
+    ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_operation_validate(&anj));
+    _anj_dm_operation_end(&anj, ANJ_DM_TRANSACTION_SUCCESS);
+
+    mock_time_advance_monotonic(anj_time_duration_new(5, ANJ_TIME_UNIT_S));
+    assert_current_time(&anj, 1800000005);
 }
 
 ANJ_UNIT_TEST(dm_device_object, err_codes) {

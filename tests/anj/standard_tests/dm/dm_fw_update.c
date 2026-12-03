@@ -450,9 +450,9 @@ ANJ_UNIT_TEST(dm_fw_update, write_uri) {
     BEGIN_READ;
     PERFORM_RESOURCE_READ(3, SUCCESS);
     ANJ_UNIT_ASSERT_EQUAL(val.int_value, ANJ_DM_FW_UPDATE_STATE_IDLE);
-    // check if uri applied to the resource
+    // Check that the failed URI Write did not change the resource value
     PERFORM_RESOURCE_READ(1, SUCCESS);
-    ANJ_UNIT_ASSERT_EQUAL_STRING(val.bytes_or_string.data, "wrong::uri");
+    ANJ_UNIT_ASSERT_EQUAL_STRING(val.bytes_or_string.data, "");
     // check result applied
     PERFORM_RESOURCE_READ(5, SUCCESS);
     ANJ_UNIT_ASSERT_EQUAL(val.int_value, ANJ_DM_FW_UPDATE_RESULT_INVALID_URI);

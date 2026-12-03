@@ -44,6 +44,7 @@ void _anj_exchange_cache_add(_anj_exchange_cache_t *ctx,
 /**
  * Checks if a message with the same message ID has already been seen during the
  * current EXCHANGE_LIFETIME.
+ * ACK and RST messages are excluded: their IDs refer to client requests.
  *
  * If the message ID matches a recent or non-recent cached response,
  * the function indicates the type of match. Matching recent responses

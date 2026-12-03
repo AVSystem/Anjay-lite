@@ -347,6 +347,8 @@ static int get_type_and_header(_anj_io_in_ctx_t *ctx) {
         size_t id_length = (ctx->decoder.tlv.type_field & 0x20) ? 2 : 1;
         size_t length_length = ((ctx->decoder.tlv.type_field >> 3) & 3);
         ctx->decoder.tlv.id_length_buff_bytes_need = id_length + length_length;
+        ctx->decoder.tlv.id_length_buff_write_offset = 0;
+        ctx->decoder.tlv.id_length_buff_read_offset = 0;
     }
     if (ctx->decoder.tlv.id_length_buff_bytes_need > 0) {
         if (ctx->decoder.tlv.buff_size - ctx->decoder.tlv.buff_offset <= 0) {

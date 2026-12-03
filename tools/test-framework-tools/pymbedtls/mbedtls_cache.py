@@ -393,10 +393,12 @@ def ensure_build(source_path: Path, builds_dir: Path, config: dict | None = None
     write_success_file(success_file)
     return expected_mbedtls_root_dir
 
-
 def get_current_repo_root() -> Path:
-    current_repo = Repo(search_parent_directories=True)
-    return Path(current_repo.working_dir)
+    repo = Repo(search_parent_directories=True)
+    while superproject := repo.git.rev_parse("--show-superproject-working-tree"):
+        repo = Repo(superproject)
+
+    return Path(repo.working_dir)
 
 def setup_git_safe_directories(*paths: Path) -> None:
     """
@@ -491,7 +493,7 @@ def main() -> None:
     parser.add_argument(
         "-v",
         "--version",
-        default="v3.6.7",
+        required=True,
         type=str,
         help="Version of MBEDTLS to checkout",
     )

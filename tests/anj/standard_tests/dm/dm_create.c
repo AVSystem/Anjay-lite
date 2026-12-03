@@ -358,6 +358,21 @@ ANJ_UNIT_TEST(dm_create, error_no_space) {
     ANJ_UNIT_ASSERT_EQUAL(call_result, ANJ_DM_TRANSACTION_FAILURE);
 }
 
+ANJ_UNIT_TEST(dm_create, existing_iid_at_instance_limit) {
+    TEST_INIT(anj, obj);
+
+    obj.max_inst_count = 2;
+    anj_uri_path_t path = ANJ_MAKE_OBJECT_PATH(1);
+    ANJ_UNIT_ASSERT_SUCCESS(
+            _anj_dm_operation_begin(&anj, _ANJ_OP_DM_CREATE, false, &path));
+    ANJ_UNIT_ASSERT_EQUAL(_anj_dm_create_object_instance(&anj, 1),
+                          ANJ_DM_ERR_BAD_REQUEST);
+    _anj_dm_operation_end(&anj, ANJ_DM_TRANSACTION_FAILURE);
+
+    ANJ_UNIT_ASSERT_EQUAL(call_counter_create, 0);
+    ANJ_UNIT_ASSERT_EQUAL(call_result, ANJ_DM_TRANSACTION_FAILURE);
+}
+
 ANJ_UNIT_TEST(dm_create, create_with_write_error) {
     TEST_INIT(anj, obj);
 

@@ -516,14 +516,19 @@
  * server certificate is treated as a configuration error.
  *
  * If this option is enabled, the MbedTLS integration layer disables server
- * certificate verification for that connection.
+ * certificate verification for all connections. Server Public Key Resource may
+ * be left unset.
+ *
+ * @warning With this option enabled, the verification will be skipped even if
+ *          the cerficate is actually provided. Server Public Key Resource is
+ *          simply ignored.
  *
  * @warning Enabling this option makes certificate-based connections insecure
  *          against man-in-the-middle attacks. It should only be used in tests.
  *
  * This option is meaningful only if @ref ANJ_WITH_CERTIFICATES is enabled.
  */
-#cmakedefine ANJ_ALLOW_INSECURE_SERVER_CERTIFICATE_SKIP
+#cmakedefine ANJ_INSECURE_SKIP_SERVER_CERTIFICATE
 
 /**
  * Enable support for external crypto storage API.

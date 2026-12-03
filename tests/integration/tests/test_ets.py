@@ -68,15 +68,15 @@ def test_int_0(app_spawner):
         bootstrap.handle_request(bootstrap_server)
 
         payload = CBOR.serialize([
-            {SenmlLabel.NAME: '/0/0/0', SenmlLabel.STRING: addr},
-            {SenmlLabel.NAME: '/0/0/2', SenmlLabel.VALUE: 0},
-            {SenmlLabel.NAME: '/0/0/3', SenmlLabel.OPAQUE: PSK_IDENTITY.encode()},
-            {SenmlLabel.NAME: '/0/0/5', SenmlLabel.OPAQUE: PSK_KEY.encode()},
-            {SenmlLabel.NAME: '/0/0/10', SenmlLabel.VALUE: 67}
+            {SenmlLabel.NAME: '/0/1/0', SenmlLabel.STRING: addr},
+            {SenmlLabel.NAME: '/0/1/2', SenmlLabel.VALUE: 0},
+            {SenmlLabel.NAME: '/0/1/3', SenmlLabel.OPAQUE: PSK_IDENTITY.encode()},
+            {SenmlLabel.NAME: '/0/1/5', SenmlLabel.OPAQUE: PSK_KEY.encode()},
+            {SenmlLabel.NAME: '/0/1/10', SenmlLabel.VALUE: 67}
         ])
         lwm2m_ops.write(
             bootstrap_server,
-            '/0/0',
+            '/0/1',
             payload,
             format=ContentFormat.APPLICATION_LWM2M_SENML_CBOR)
 

@@ -27,7 +27,7 @@
 #define MAX_INSTANCE_COUNT 6
 #define RESOURCE_COUNT 5
 #define MULTI_VALUE_MAX_INST_COUNT 2
-#define READ_WRITE_STRING_MAX_SIZE 10
+#define READ_WRITE_STRING_MAX_SIZE 11000
 
 static anj_dm_res_t resources[MAX_INSTANCE_COUNT][RESOURCE_COUNT];
 
@@ -165,9 +165,8 @@ static int resource_write(anj_t *anj,
     } else if (rid == WRITE_ONLY_RID) {
         instance->write_only_value = value->double_value;
     } else if (rid == READ_WRITE_STRING_RID) {
-        memcpy(instance->read_write_string, value->bytes_or_string.data,
-               value->bytes_or_string.chunk_length);
-        instance->read_write_string[value->bytes_or_string.chunk_length] = '\0';
+        return anj_dm_write_string_chunked(value, instance->read_write_string,
+                                           READ_WRITE_STRING_MAX_SIZE, NULL);
     } else {
         return ANJ_DM_ERR_NOT_FOUND;
     }

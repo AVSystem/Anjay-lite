@@ -341,8 +341,9 @@ static inline bool anj_net_is_inprogress(int res) {
 /**
  * Initializes a communication context for a connection.
  *
- * On successful return, @p *ctx is set to a valid, non-NULL communication
- * context that can be passed to other anj_net_* functions.
+ * On successful return, the object pointed to by @p ctx is set to a valid,
+ * non-NULL communication context that can be passed to other anj_net_*
+ * functions.
  *
  * If a valid @p config pointer is supplied, it is used to configure the
  * context; otherwise, a @c NULL pointer is acceptable.

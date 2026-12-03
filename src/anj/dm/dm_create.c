@@ -41,7 +41,7 @@ int _anj_dm_begin_create_op(anj_t *anj, const anj_uri_path_t *base_path) {
     assert(base_path && anj_uri_path_is(base_path, ANJ_ID_OID));
     _anj_dm_data_model_t *dm = &anj->dm;
     dm->op_ctx.write_ctx.path = *base_path;
-    dm->op_ctx.write_ctx.instance_creation_attempted = false;
+    dm->op_ctx.write_ctx.instance_created = false;
 
     return _anj_dm_get_obj_ptr_ensure_transaction_begin(
             anj, base_path->ids[ANJ_ID_OID], &dm->entity_ptrs.obj);
@@ -51,10 +51,17 @@ int _anj_dm_create_object_instance(anj_t *anj, anj_iid_t iid) {
     _anj_dm_data_model_t *dm = &anj->dm;
     assert(dm->op_in_progress
            && (dm->operation == _ANJ_OP_DM_CREATE
-               || (dm->operation == _ANJ_OP_DM_WRITE_REPLACE
-                   && dm->bootstrap_operation))
-           && !dm->op_ctx.write_ctx.instance_creation_attempted);
+               || _anj_dm_is_bootstrap_write_operation(dm)));
     const anj_dm_obj_t *obj = dm->entity_ptrs.obj;
+    if (iid != ANJ_ID_INVALID) {
+        dm->iid_provided = true;
+        for (uint16_t idx = 0; idx < obj->max_inst_count; idx++) {
+            if (iid == obj->insts[idx].iid) {
+                dm_log(L_ERROR, "Instance already exists");
+                return ANJ_DM_ERR_BAD_REQUEST;
+            }
+        }
+    }
     if (_anj_dm_count_obj_insts(obj) >= obj->max_inst_count) {
         dm_log(L_ERROR,
                "Maximum number of instances reached for object /%" PRIu16,
@@ -65,14 +72,6 @@ int _anj_dm_create_object_instance(anj_t *anj, anj_iid_t iid) {
         iid = find_free_iid(obj);
         dm->iid_provided = false;
         dm_log(L_DEBUG, "Creating new instance with auto-generated IID");
-    } else {
-        dm->iid_provided = true;
-        for (uint16_t idx = 0; idx < obj->max_inst_count; idx++) {
-            if (iid == obj->insts[idx].iid) {
-                dm_log(L_ERROR, "Instance already exists");
-                return ANJ_DM_ERR_BAD_REQUEST;
-            }
-        }
     }
 
     if (!obj->handlers->inst_create) {
@@ -96,8 +95,10 @@ int _anj_dm_create_object_instance(anj_t *anj, anj_iid_t iid) {
     assert(dm->entity_ptrs.inst);
     assert(!_anj_dm_check_obj_instance(obj, dm->entity_ptrs.inst));
 
-    dm->op_ctx.write_ctx.path.ids[ANJ_ID_IID] = iid;
-    dm->op_ctx.write_ctx.instance_creation_attempted = true;
+    if (dm->operation == _ANJ_OP_DM_CREATE) {
+        dm->op_ctx.write_ctx.path.ids[ANJ_ID_IID] = iid;
+        dm->op_ctx.write_ctx.instance_created = true;
+    }
     if (!dm->bootstrap_operation) {
         _anj_core_data_model_changed_with_ssid(
                 anj,

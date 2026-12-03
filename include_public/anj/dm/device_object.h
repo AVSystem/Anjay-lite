@@ -14,14 +14,17 @@
  * @brief Default implementation of the LwM2M Device Object (/3).
  *
  * Provides installation and basic metadata resources such as manufacturer,
- * model, serial number, firmware version, and reboot handling.
+ * model, serial number, firmware version, Current Time, and reboot handling.
  */
 
 #ifndef ANJ_DM_DEVICE_OBJECT_H
 #    define ANJ_DM_DEVICE_OBJECT_H
 
+#    include <stdint.h>
+
 #    include <anj/core.h>
 #    include <anj/dm/core.h>
+#    include <anj/time.h>
 
 #    ifdef __cplusplus
 extern "C" {
@@ -83,6 +86,15 @@ typedef struct {
      * Argument passed to @ref reboot_cb when it is invoked.
      */
     void *reboot_cb_arg;
+
+    /**
+     * Initial Current Time Resource (/3/0/13) value, in seconds since the Unix
+     * epoch. Defaults to 0 when omitted from a zero-initialized structure.
+     * The value advances using the monotonic clock. A server Write sets a new
+     * time reference. The system real-time clock is is not affected by writing
+     * to this resource.
+     */
+    int64_t current_time;
 } anj_dm_device_object_init_t;
 
 /**
@@ -105,6 +117,8 @@ typedef struct {
     const char *firmware_version;
     const char *binding_modes;
     const char *software_version;
+    int64_t current_time;
+    anj_time_monotonic_t current_time_set_at;
 } anj_dm_device_obj_t;
 
 /**
@@ -125,6 +139,7 @@ typedef struct {
  *     .serial_number = "serial_number",
  *     .firmware_version = "firmware_version",
  *     .software_version = "software_version",
+ *     .current_time = 1700000000,
  *     .reboot_handler = reboot_cb
  * };
  * anj_dm_device_obj_install(&anj, &dev_obj, &dev_obj_init);

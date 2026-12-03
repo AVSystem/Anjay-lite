@@ -66,61 +66,31 @@ static int resource_type_check(_anj_dm_data_model_t *dm,
     return 0;
 }
 
-// HACK: booststrap server can write to instance that does not exist in that
-// case we need to create it first
-static int maybe_create_instance(anj_t *anj) {
-    _anj_dm_data_model_t *dm = &anj->dm;
-    anj_uri_path_t *path = &dm->op_ctx.write_ctx.path;
-    if (!dm->bootstrap_operation) {
-        return ANJ_DM_ERR_NOT_FOUND;
-    }
-    dm->op_ctx.write_ctx.instance_creation_attempted = false;
-    int result = _anj_dm_create_object_instance(anj, path->ids[ANJ_ID_IID]);
-    if (result) {
-        return result;
-    }
-    return _anj_dm_get_obj_ptrs(dm->entity_ptrs.obj, path, &dm->entity_ptrs);
-}
-
 static int begin_write_replace_operation(anj_t *anj) {
     _anj_dm_data_model_t *dm = &anj->dm;
     anj_uri_path_t *path = &dm->op_ctx.write_ctx.path;
-    const anj_dm_obj_t *obj;
-    int result = _anj_dm_get_obj_ptr_ensure_transaction_begin(
-            anj, path->ids[ANJ_ID_OID], &obj);
-    if (result) {
-        return result;
-    }
-    result = _anj_dm_get_obj_ptrs(obj, path, &dm->entity_ptrs);
-    if (result == ANJ_DM_ERR_NOT_FOUND) {
-        dm->entity_ptrs.obj = obj;
-        result = maybe_create_instance(anj);
-    }
-    if (result) {
-        return result;
-    }
-
     _anj_dm_entity_ptrs_t *entity_ptrs = &dm->entity_ptrs;
     const anj_dm_res_t *res = entity_ptrs->res;
+
     if (anj_uri_path_is(path, ANJ_ID_IID)) {
+        const anj_dm_obj_t *obj = entity_ptrs->obj;
         if (!obj->handlers->inst_reset) {
             dm_log(L_ERROR, "Object handler not defined");
             return ANJ_DM_ERR_METHOD_NOT_ALLOWED;
         }
-        result = obj->handlers->inst_reset(anj, obj, entity_ptrs->inst->iid);
+        int result = obj->handlers->inst_reset(anj, obj, path->ids[ANJ_ID_IID]);
         if (result) {
             dm_log(L_ERROR, "Instance reset handler failed");
-            return result;
         }
-        dm_log(L_TRACE, "Resetting instance before write replace");
-    } else if (anj_uri_path_is(path, ANJ_ID_RID)
-               && _anj_dm_is_multi_instance_resource(res->kind)) {
-        // remove all res_insts
-        dm_log(L_TRACE, "Removing all resource instances");
-        uint16_t inst_count = _anj_dm_count_res_insts(res);
-        for (uint16_t idx = 0; idx < inst_count; idx++) {
+        return result;
+    }
+
+    // If the path targets a resource, remove all its instances before writing.
+    if (anj_uri_path_is(path, ANJ_ID_RID)
+            && _anj_dm_is_multi_instance_resource(res->kind)) {
+        while (res->max_inst_count && res->insts[0] != ANJ_ID_INVALID) {
             entity_ptrs->riid = res->insts[0];
-            result = _anj_dm_delete_res_instance(anj);
+            int result = _anj_dm_delete_res_instance(anj);
             if (result) {
                 return result;
             }
@@ -202,6 +172,23 @@ static int verify_resource_before_writing(_anj_dm_data_model_t *dm,
     return 0;
 }
 
+bool _anj_dm_write_path_can_be_ignored(_anj_dm_data_model_t *dm,
+                                       const anj_uri_path_t *path) {
+    if (!anj_uri_path_has(&dm->op_ctx.write_ctx.path, ANJ_ID_RID)) {
+        // try to find instance, if exists then resource is missing, so we
+        // can reset the error
+        if (_anj_dm_path_exists(
+                    dm, &ANJ_MAKE_INSTANCE_PATH(path->ids[ANJ_ID_OID],
+                                                path->ids[ANJ_ID_IID]))) {
+            dm_log(L_WARNING,
+                   "Ignoring error from writing to unsupported/unknown "
+                   "resource");
+            return true;
+        }
+    }
+    return false;
+}
+
 int _anj_dm_write_entry(anj_t *anj, const anj_io_out_entry_t *record) {
     assert(anj && record);
     _anj_dm_data_model_t *dm = &anj->dm;
@@ -210,8 +197,6 @@ int _anj_dm_write_entry(anj_t *anj, const anj_io_out_entry_t *record) {
            || dm->operation == _ANJ_OP_DM_WRITE_REPLACE
            || dm->operation == _ANJ_OP_DM_WRITE_PARTIAL_UPDATE
            || dm->operation == _ANJ_OP_DM_WRITE_COMP);
-    assert(dm->operation != _ANJ_OP_DM_CREATE
-           || dm->op_ctx.write_ctx.instance_creation_attempted);
     int result = 0;
 
     dm_log(L_DEBUG, "Writing to %s", _ANJ_DEBUG_URI_PATH(&record->path));
@@ -256,22 +241,9 @@ int _anj_dm_write_entry(anj_t *anj, const anj_io_out_entry_t *record) {
          * does target object or object instance and there is no such resource,
          * we should ignore this error.
          */
-        if (!anj_uri_path_has(&dm->op_ctx.write_ctx.path, ANJ_ID_RID)) {
-            // try to find instance, if exists then resource is missing, so we
-            // can reset the error
-            result = _anj_dm_get_obj_ptrs(
-                    dm->entity_ptrs.obj,
-                    &ANJ_MAKE_INSTANCE_PATH(record->path.ids[ANJ_ID_OID],
-                                            record->path.ids[ANJ_ID_IID]),
-                    &dm->entity_ptrs);
-            if (!result) {
-                dm_log(L_WARNING,
-                       "Ignoring error from writing to unsupported/unknown "
-                       "resource");
-                return 0;
-            }
+        if (_anj_dm_write_path_can_be_ignored(dm, &record->path)) {
+            return 0;
         }
-
         return result;
     }
 
@@ -325,19 +297,36 @@ int _anj_dm_write_entry(anj_t *anj, const anj_io_out_entry_t *record) {
 }
 
 int _anj_dm_begin_write_op(anj_t *anj, const anj_uri_path_t *base_path) {
-    assert(base_path && anj_uri_path_has(base_path, ANJ_ID_IID));
+    assert(base_path && anj_uri_path_has(base_path, ANJ_ID_OID));
     _anj_dm_data_model_t *dm = &anj->dm;
     dm->op_ctx.write_ctx.path = *base_path;
 
-    if (dm->operation == _ANJ_OP_DM_WRITE_REPLACE) {
-        return begin_write_replace_operation(anj);
-    } else {
-        const anj_dm_obj_t *obj;
-        int result = _anj_dm_get_obj_ptr_ensure_transaction_begin(
-                anj, base_path->ids[ANJ_ID_OID], &obj);
-        if (result) {
-            return result;
-        }
-        return _anj_dm_get_obj_ptrs(obj, base_path, &dm->entity_ptrs);
+    if (dm->operation == _ANJ_OP_DM_WRITE_REPLACE
+            && anj_uri_path_is(base_path, ANJ_ID_OID)) {
+        // `validate_uri_path()` does not catch this case because anj_coap does
+        // not distinguish between Write-Replace and Bootstrap-Write.
+        dm_log(L_ERROR, "Write replace cannot target an object");
+        return ANJ_DM_ERR_BAD_REQUEST;
     }
+
+    const anj_dm_obj_t *obj;
+    int result = _anj_dm_get_obj_ptr_ensure_transaction_begin(
+            anj, base_path->ids[ANJ_ID_OID], &obj);
+    if (result) {
+        return result;
+    }
+    result = _anj_dm_get_obj_ptrs(obj, base_path, &dm->entity_ptrs);
+    if (result == ANJ_DM_ERR_NOT_FOUND
+            && _anj_dm_is_bootstrap_write_operation(dm)
+            && !dm->entity_ptrs.inst) {
+        // The instance will be created while processing the payload.
+        return 0;
+    }
+    if (result) {
+        return result;
+    }
+
+    return dm->operation == _ANJ_OP_DM_WRITE_REPLACE
+                   ? begin_write_replace_operation(anj)
+                   : 0;
 }

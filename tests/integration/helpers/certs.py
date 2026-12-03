@@ -7,6 +7,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from os.path import relpath
 from pathlib import Path
 import subprocess
 from typing import Optional
@@ -30,16 +31,20 @@ class CertificateCredentials:
     intermediate_ca_cert: Optional[Path] = None
 
 
-def _run(openssl_path, *args):
+def _run(openssl_path, *args, cwd=None):
+    if cwd is not None:
+        # OpenSSL limits the length of paths used to save CA files
+        args = [relpath(arg, cwd) if isinstance(arg, Path) else arg for arg in args]
     cmd = [openssl_path, *map(str, args)]
     result = subprocess.run(
         cmd,
+        cwd=cwd,
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE)
     if result.returncode != 0:
         raise RuntimeError(
-            f"OpenSSL command failed: {' '.join(cmd)}\n"
+            f"OpenSSL command failed in {cwd or Path.cwd()}: {' '.join(cmd)}\n"
             f"stdout:\n{result.stdout}\n"
             f"stderr:\n{result.stderr}")
 
@@ -62,7 +67,8 @@ def _sign_cert_with_ca_custom_validity(openssl_path,
                                        extfile,
                                        not_before,
                                        not_after):
-    ca_dir = Path(cert_dir) / "ca"
+    cert_dir = Path(cert_dir)
+    ca_dir = cert_dir / "ca"
     ca_dir.mkdir(parents=True, exist_ok=True)
     (ca_dir / "newcerts").mkdir(exist_ok=True)
     (ca_dir / "index.txt").write_text("", encoding="utf-8")
@@ -74,11 +80,11 @@ def _sign_cert_with_ca_custom_validity(openssl_path,
         default_ca = CA_default
 
         [ CA_default ]
-        database = {ca_dir / "index.txt"}
-        serial = {ca_dir / "serial"}
-        new_certs_dir = {ca_dir / "newcerts"}
-        certificate = {ca_cert}
-        private_key = {ca_key}
+        database = {relpath(ca_dir / "index.txt", cert_dir)}
+        serial = {relpath(ca_dir / "serial", cert_dir)}
+        new_certs_dir = {relpath(ca_dir / "newcerts", cert_dir)}
+        certificate = {relpath(ca_cert, cert_dir)}
+        private_key = {relpath(ca_key, cert_dir)}
         default_md = sha256
         default_days = 365
         policy = policy_any
@@ -98,7 +104,7 @@ def _sign_cert_with_ca_custom_validity(openssl_path,
          "-out", out_cert,
          "-extfile", extfile,
          "-startdate", _openssl_time(not_before),
-         "-enddate", _openssl_time(not_after))
+         "-enddate", _openssl_time(not_after), cwd=cert_dir)
 
 
 def _generate_pem_files(openssl_path,
@@ -155,8 +161,8 @@ def _generate_pem_files(openssl_path,
          client_csr, "-subj", f"/CN={endpoint}")
 
     _run(openssl_path, "x509", "-req", "-in", client_csr, "-CA", root_cert,
-            "-CAkey", root_key, "-CAcreateserial", "-out", client_cert, "-days",
-            days, "-sha256", "-extfile", client_ext)
+         "-CAkey", root_key, "-CAcreateserial", "-out", client_cert, "-days",
+         days, "-sha256", "-extfile", client_ext, cwd=cert_dir)
 
     _run(openssl_path, "ecparam", "-name", "prime256v1", "-genkey", "-noout",
          "-out", server_key)
@@ -179,8 +185,8 @@ def _generate_pem_files(openssl_path,
             not_after=not_after)
     else:
         _run(openssl_path, "x509", "-req", "-in", server_csr, "-CA", root_cert,
-            "-CAkey", root_key, "-CAcreateserial", "-out", server_cert, "-days",
-         days, "-sha256", "-extfile", server_ext)
+             "-CAkey", root_key, "-CAcreateserial", "-out", server_cert, "-days",
+             days, "-sha256", "-extfile", server_ext, cwd=cert_dir)
 
     return CertificateCredentials(
         anjay_client_cert=client_cert,
@@ -329,7 +335,7 @@ def generate_certificate_chain_credentials(certificate_environment,
     _run(openssl_path, "x509", "-req", "-in", intermediate_csr, "-CA",
          root_cert, "-CAkey", root_key, "-CAcreateserial", "-out",
          intermediate_cert, "-days", days, "-sha256", "-extfile",
-         intermediate_ext)
+         intermediate_ext, cwd=cert_dir)
 
     # Client certificate signed by root; used by Anjay Lite.
     _run(openssl_path, "ecparam", "-name", "prime256v1", "-genkey", "-noout",
@@ -338,7 +344,7 @@ def generate_certificate_chain_credentials(certificate_environment,
          client_csr, "-subj", f"/CN={endpoint}")
     _run(openssl_path, "x509", "-req", "-in", client_csr, "-CA", root_cert,
          "-CAkey", root_key, "-CAcreateserial", "-out", client_cert, "-days",
-         days, "-sha256", "-extfile", client_ext)
+         days, "-sha256", "-extfile", client_ext, cwd=cert_dir)
 
     # Server leaf certificate signed by intermediate.
     _run(openssl_path, "ecparam", "-name", "prime256v1", "-genkey", "-noout",
@@ -348,7 +354,7 @@ def generate_certificate_chain_credentials(certificate_environment,
     _run(openssl_path, "x509", "-req", "-in", server_csr, "-CA",
          intermediate_cert, "-CAkey", intermediate_key, "-CAcreateserial",
          "-out", server_leaf_cert, "-days", days, "-sha256", "-extfile",
-         server_ext)
+         server_ext, cwd=cert_dir)
 
     # Chain presented by the Python DTLS server: leaf + intermediate + root.
     server_chain.write_bytes(
@@ -419,7 +425,7 @@ def generate_single_ca_server_certificate_credentials(certificate_environment,
          client_csr, "-subj", f"/CN={endpoint}")
     _run(openssl_path, "x509", "-req", "-in", client_csr, "-CA", ca_cert,
          "-CAkey", ca_key, "-CAcreateserial", "-out", client_cert, "-days",
-         days, "-sha256", "-extfile", client_ext)
+         days, "-sha256", "-extfile", client_ext, cwd=cert_dir)
 
     return CertificateCredentials(
         anjay_client_cert=client_cert,

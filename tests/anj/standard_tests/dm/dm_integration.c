@@ -54,20 +54,44 @@ static anj_dm_res_t obj_2_new_inst_res[2] = {
     }
 };
 
+static int inst_create_call_count;
+static int inst_delete_call_count;
+static anj_iid_t last_deleted_iid;
 static int inst_create(anj_t *anj, const anj_dm_obj_t *obj, anj_iid_t iid) {
     (void) anj;
 
+    inst_create_call_count++;
     anj_dm_obj_inst_t *inst = (anj_dm_obj_inst_t *) obj->insts;
-    // only one scenario of use
-    inst[1] = inst[0];
-    inst[0].iid = iid;
-    inst[0].resources = obj_2_new_inst_res;
-    inst[0].res_count = 2;
+    uint16_t insert_pos = 0;
+    while (insert_pos < obj->max_inst_count
+           && inst[insert_pos].iid != ANJ_ID_INVALID
+           && inst[insert_pos].iid < iid) {
+        ++insert_pos;
+    }
+    ANJ_UNIT_ASSERT_TRUE(insert_pos < obj->max_inst_count);
+    ANJ_UNIT_ASSERT_EQUAL(inst[obj->max_inst_count - 1].iid, ANJ_ID_INVALID);
+    for (uint16_t idx = obj->max_inst_count - 1; idx > insert_pos; --idx) {
+        inst[idx] = inst[idx - 1];
+    }
+    inst[insert_pos] = (anj_dm_obj_inst_t) {
+        .iid = iid,
+        .resources = obj_2_new_inst_res,
+        .res_count = 2
+    };
+    return 0;
+}
+
+static int inst_reset(anj_t *anj, const anj_dm_obj_t *obj, anj_iid_t iid) {
+    (void) anj;
+    (void) obj;
+    (void) iid;
     return 0;
 }
 
 static int inst_delete(anj_t *anj, const anj_dm_obj_t *obj, anj_iid_t iid) {
     (void) anj;
+    inst_delete_call_count++;
+    last_deleted_iid = iid;
     anj_dm_obj_inst_t *insts = (anj_dm_obj_inst_t *) obj->insts;
     if (insts[0].iid == iid) {
         insts[0] = insts[1];
@@ -193,6 +217,7 @@ static void transaction_end(anj_t *anj,
 
 static const anj_dm_handlers_t handlers = {
     .inst_create = inst_create,
+    .inst_reset = inst_reset,
     .inst_delete = inst_delete,
     .res_execute = res_execute,
     .res_inst_delete = res_inst_delete,
@@ -502,6 +527,9 @@ static int transaction_begin(anj_t *anj, const anj_dm_obj_t *obj) {
 
 static bool validation_error = false;
 static void reset_dm_integration_fixture_state(void) {
+    inst_create_call_count = 0;
+    inst_delete_call_count = 0;
+    last_deleted_iid = ANJ_ID_INVALID;
     memset(res_4_buff, 0, sizeof(res_4_buff));
 
     obj_1.max_inst_count = 2;
@@ -3054,6 +3082,266 @@ ANJ_UNIT_TEST(dm_integration,
 }
 #endif // ANJ_WITH_LWM2M_CBOR
 
+ANJ_UNIT_TEST(dm_integration, bootstrap_write_with_create_instance_level) {
+    SET_UP();
+    msg.content_format = _ANJ_COAP_FORMAT_OMA_LWM2M_TLV;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_INSTANCE_PATH(222, 0);
+    msg.payload = (uint8_t *) "\xC1\x01\x2A";
+    msg.payload_size = 3;
+    PROCESS_REQUEST(true);
+
+    char expected[] = "\x61"              // ACK, tkl 1
+                      "\x44\x11\x11\x01"; // changed, msg_id token
+    verify_payload(expected, sizeof(expected) - 1, &msg);
+    ANJ_UNIT_ASSERT_EQUAL(inst_create_call_count, 1);
+    ANJ_UNIT_ASSERT_EQUAL(write_value, 42);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[0].iid, 0);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[1].iid, 1);
+    reset_obj_2_insts();
+}
+
+ANJ_UNIT_TEST(dm_integration, bootstrap_write_with_create_resource_level) {
+    SET_UP();
+    msg.content_format = _ANJ_COAP_FORMAT_OMA_LWM2M_TLV;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_RESOURCE_PATH(222, 0, 1);
+    msg.payload = (uint8_t *) "\xC1\x01\x2A";
+    msg.payload_size = 3;
+    PROCESS_REQUEST(true);
+
+    char expected[] = "\x61"              // ACK, tkl 1
+                      "\x44\x11\x11\x01"; // changed, msg_id token
+    verify_payload(expected, sizeof(expected) - 1, &msg);
+    ANJ_UNIT_ASSERT_EQUAL(inst_create_call_count, 1);
+    ANJ_UNIT_ASSERT_EQUAL(inst_delete_call_count, 0);
+    ANJ_UNIT_ASSERT_EQUAL(write_value, 42);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[0].iid, 0);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[1].iid, 1);
+    reset_obj_2_insts();
+}
+
+ANJ_UNIT_TEST(dm_integration, bootstrap_write_with_create_write_error) {
+    SET_UP();
+    msg.content_format = _ANJ_COAP_FORMAT_OMA_LWM2M_TLV;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_INSTANCE_PATH(222, 0);
+    // Resource 0 does not exist in the new instance. Bootstrap-Write at
+    // instance level ignores this resource without calling res_write.
+    msg.payload = (uint8_t *) "\xC1\x00\x2A";
+    msg.payload_size = 3;
+    PROCESS_REQUEST(true);
+
+    char expected[] = "\x61"              // ACK, tkl 1
+                      "\x44\x11\x11\x01"; // changed, msg_id token
+    verify_payload(expected, sizeof(expected) - 1, &msg);
+    ANJ_UNIT_ASSERT_EQUAL(inst_create_call_count, 1);
+    ANJ_UNIT_ASSERT_EQUAL(inst_delete_call_count, 0);
+    ANJ_UNIT_ASSERT_EQUAL(write_value, 0);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[0].iid, 0);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[1].iid, 1);
+    reset_obj_2_insts();
+}
+
+ANJ_UNIT_TEST(dm_integration, bootstrap_write_with_create_error) {
+    SET_UP();
+    // The only available slot is already occupied by instance 1.
+    obj_2.max_inst_count = 1;
+    msg.content_format = _ANJ_COAP_FORMAT_OMA_LWM2M_TLV;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_INSTANCE_PATH(222, 0);
+    msg.payload = (uint8_t *) "\xC1\x01\x2A";
+    msg.payload_size = 3;
+    PROCESS_REQUEST(true);
+
+    char expected[] = "\x61"              // ACK, tkl 1
+                      "\xA0\x11\x11\x01"; // internal server error, msg_id token
+    verify_payload(expected, sizeof(expected) - 1, &msg);
+    ANJ_UNIT_ASSERT_EQUAL(inst_create_call_count, 0);
+    ANJ_UNIT_ASSERT_EQUAL(inst_delete_call_count, 0);
+    ANJ_UNIT_ASSERT_EQUAL(write_value, 0);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[0].iid, 1);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[1].iid, ANJ_ID_INVALID);
+    obj_2.max_inst_count = 2;
+}
+
+ANJ_UNIT_TEST(dm_integration, bootstrap_write_object_update_existing_instance) {
+    SET_UP();
+    msg.content_format = _ANJ_COAP_FORMAT_OMA_LWM2M_TLV;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_OBJECT_PATH(222);
+    // Update the existing instance 1 without resetting it: /222/1/2/1 = 42.
+    msg.payload = (uint8_t *) "\x05\x01\x83\x02\x41\x01\x2A";
+    msg.payload_size = 7;
+    PROCESS_REQUEST(true);
+
+    char expected[] = "\x61"              // ACK, tkl 1
+                      "\x44\x11\x11\x01"; // changed, msg_id token
+    verify_payload(expected, sizeof(expected) - 1, &msg);
+    ANJ_UNIT_ASSERT_EQUAL(inst_delete_call_count, 0);
+    ANJ_UNIT_ASSERT_EQUAL(inst_create_call_count, 0);
+    ANJ_UNIT_ASSERT_EQUAL(write_value3, 42);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[0].iid, 1);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[1].iid, ANJ_ID_INVALID);
+}
+
+ANJ_UNIT_TEST(dm_integration,
+              bootstrap_write_instance_update_existing_instance) {
+    SET_UP();
+    msg.content_format = _ANJ_COAP_FORMAT_OMA_LWM2M_TLV;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_INSTANCE_PATH(222, 1);
+    // Update the existing instance 1 without resetting it: /222/1/2/1 = 42.
+    msg.payload = (uint8_t *) "\x05\x01\x83\x02\x41\x01\x2A";
+    msg.payload_size = 7;
+    PROCESS_REQUEST(true);
+
+    char expected[] = "\x61"              // ACK, tkl 1
+                      "\x44\x11\x11\x01"; // changed, msg_id token
+    verify_payload(expected, sizeof(expected) - 1, &msg);
+    ANJ_UNIT_ASSERT_EQUAL(inst_delete_call_count, 0);
+    ANJ_UNIT_ASSERT_EQUAL(inst_create_call_count, 0);
+    ANJ_UNIT_ASSERT_EQUAL(write_value3, 42);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[0].iid, 1);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[1].iid, ANJ_ID_INVALID);
+}
+
+static uint8_t bootstrap_write_two_instances_payload[] =
+        "\x03\x00\xC1\x01\x2A"          // /222/0/1 = 42
+        "\x05\x01\x83\x02\x41\x01\x2B"; // /222/1/2/1 = 43
+
+ANJ_UNIT_TEST(dm_integration,
+              bootstrap_write_object_create_and_update_instances) {
+    SET_UP();
+    msg.content_format = _ANJ_COAP_FORMAT_OMA_LWM2M_TLV;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_OBJECT_PATH(222);
+    msg.payload = bootstrap_write_two_instances_payload;
+    msg.payload_size = sizeof(bootstrap_write_two_instances_payload) - 1;
+    PROCESS_REQUEST(true);
+
+    char expected[] = "\x61"              // ACK, tkl 1
+                      "\x44\x11\x11\x01"; // changed, msg_id token
+    verify_payload(expected, sizeof(expected) - 1, &msg);
+    ANJ_UNIT_ASSERT_EQUAL(inst_create_call_count, 1);
+    ANJ_UNIT_ASSERT_EQUAL(write_value, 42);
+    ANJ_UNIT_ASSERT_EQUAL(write_value3, 43);
+    ANJ_UNIT_ASSERT_EQUAL(inst_delete_call_count, 0);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[0].iid, 0);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[1].iid, 1);
+}
+
+static void bootstrap_write_object_create_multiple_instances(bool blockwise) {
+    SET_UP();
+    // Start with an empty Object and create instances in descending IID order.
+    obj_2_insts[0].iid = ANJ_ID_INVALID;
+    obj_2_insts[1].iid = ANJ_ID_INVALID;
+    uint8_t input_payload[] = "\x03\x02\xC1\x01\x2A" // /222/2/1 = 42
+                              "\x06\x00\xC4\x04" // /222/0/4, value length = 4
+                              "test"             //
+                              "\x03\x02\xC1\x01\x2B"; // /222/2/1 = 43
+    msg.content_format = _ANJ_COAP_FORMAT_OMA_LWM2M_TLV;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_OBJECT_PATH(222);
+    msg.payload = input_payload;
+    msg.payload_size = sizeof(input_payload) - 1;
+
+    if (blockwise) {
+        msg.block = (_anj_block_t) {
+            .block_type = _ANJ_OPTION_BLOCK_1,
+            .size = 16,
+            .more_flag = true
+        };
+        msg.payload_size = 16;
+        _anj_dm_process_request(&anj, &msg, _ANJ_SSID_BOOTSTRAP, &response_code,
+                                &handlers);
+        ANJ_UNIT_ASSERT_EQUAL(_anj_exchange_new_server_request(
+                                      &exchange_ctx, response_code, &msg,
+                                      &handlers, payload, payload_len),
+                              _ANJ_EXCHANGE_STATE_MSG_TO_SEND);
+        ANJ_UNIT_ASSERT_EQUAL(msg.msg_code, ANJ_COAP_CODE_CONTINUE);
+        ANJ_UNIT_ASSERT_EQUAL(
+                _anj_exchange_process(&exchange_ctx,
+                                      ANJ_EXCHANGE_EVENT_SEND_CONFIRMATION,
+                                      &msg),
+                _ANJ_EXCHANGE_STATE_WAITING_MSG);
+        ANJ_UNIT_ASSERT_EQUAL(inst_create_call_count, 2);
+        ANJ_UNIT_ASSERT_EQUAL(write_value, 42);
+
+        msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+        msg.block.number = 1;
+        msg.block.more_flag = false;
+        msg.payload = input_payload + 16;
+        msg.payload_size = sizeof(input_payload) - 1 - 16;
+        msg.coap_binding_data.message_id++;
+        ANJ_UNIT_ASSERT_EQUAL(_anj_exchange_process(&exchange_ctx,
+                                                    ANJ_EXCHANGE_EVENT_NEW_MSG,
+                                                    &msg),
+                              _ANJ_EXCHANGE_STATE_MSG_TO_SEND);
+        ANJ_UNIT_ASSERT_EQUAL(msg.msg_code, ANJ_COAP_CODE_CHANGED);
+        ANJ_UNIT_ASSERT_EQUAL(
+                _anj_exchange_process(&exchange_ctx,
+                                      ANJ_EXCHANGE_EVENT_SEND_CONFIRMATION,
+                                      &msg),
+                _ANJ_EXCHANGE_STATE_FINISHED);
+    } else {
+        PROCESS_REQUEST(true);
+        ANJ_UNIT_ASSERT_EQUAL(msg.msg_code, ANJ_COAP_CODE_CHANGED);
+    }
+
+    ANJ_UNIT_ASSERT_EQUAL(inst_create_call_count, 2);
+    ANJ_UNIT_ASSERT_EQUAL(inst_delete_call_count, 0);
+    ANJ_UNIT_ASSERT_EQUAL(write_value, 43);
+    ANJ_UNIT_ASSERT_EQUAL_STRING(res_4_buff, "test");
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[0].iid, 0);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[1].iid, 2);
+}
+
+ANJ_UNIT_TEST(dm_integration,
+              bootstrap_write_object_create_multiple_instances) {
+    bootstrap_write_object_create_multiple_instances(false);
+}
+
+ANJ_UNIT_TEST(dm_integration,
+              bootstrap_write_object_create_multiple_instances_blockwise) {
+    bootstrap_write_object_create_multiple_instances(true);
+}
+
+ANJ_UNIT_TEST(dm_integration, bootstrap_write_resource_preserves_instances) {
+    SET_UP();
+    msg.content_format = _ANJ_COAP_FORMAT_OMA_LWM2M_TLV;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_RESOURCE_PATH(222, 1, 2);
+    // Add /222/1/2/2 while retaining /222/1/2/1.
+    msg.payload = (uint8_t *) "\x83\x02\x41\x02\x2A";
+    msg.payload_size = 5;
+    PROCESS_REQUEST(true);
+
+    ANJ_UNIT_ASSERT_EQUAL(msg.msg_code, ANJ_COAP_CODE_CHANGED);
+    ANJ_UNIT_ASSERT_EQUAL(inst_delete_call_count, 0);
+    ANJ_UNIT_ASSERT_EQUAL(inst_create_call_count, 0);
+    ANJ_UNIT_ASSERT_EQUAL(write_value3, 42);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_res_insts[0], 1);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_res_insts[1], 2);
+}
+
+ANJ_UNIT_TEST(dm_integration, bootstrap_write_does_not_create_outside_base) {
+    SET_UP();
+    msg.content_format = _ANJ_COAP_FORMAT_OMA_LWM2M_TLV;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_INSTANCE_PATH(222, 1);
+    msg.payload = (uint8_t *) "\x03\x00\xC1\x01\x2A";
+    msg.payload_size = 5;
+    PROCESS_REQUEST(true);
+
+    ANJ_UNIT_ASSERT_EQUAL(msg.msg_code, ANJ_COAP_CODE_BAD_REQUEST);
+    ANJ_UNIT_ASSERT_EQUAL(inst_create_call_count, 0);
+    ANJ_UNIT_ASSERT_EQUAL(inst_delete_call_count, 0);
+    ANJ_UNIT_ASSERT_EQUAL(write_value, 0);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[0].iid, 1);
+    ANJ_UNIT_ASSERT_EQUAL(obj_2_insts[1].iid, ANJ_ID_INVALID);
+}
+
 ANJ_UNIT_TEST(dm_integration, create_with_write) {
     SET_UP();
     msg.content_format = _ANJ_COAP_FORMAT_NOT_DEFINED;
@@ -3114,6 +3402,25 @@ ANJ_UNIT_TEST(dm_integration, create_with_write_no_iid_specify) {
     reset_obj_2_insts();
     ANJ_UNIT_ASSERT_EQUAL(transaction_end_results[TRANSACTION_END_RESULT_OBJ_2],
                           ANJ_DM_TRANSACTION_SUCCESS);
+}
+
+// The payload is copied from `create_with_write_no_iid_specify` test. But for
+// bootstrap write, it's not legal to create an object instance without
+// specifying an IID.
+ANJ_UNIT_TEST(dm_integration, bootstrap_write_with_create_no_iid_specify) {
+    SET_UP();
+    msg.content_format = _ANJ_COAP_FORMAT_OMA_LWM2M_TLV;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_OBJECT_PATH(222);
+    // TLV does not provide an IID.
+    msg.payload = (uint8_t *) "\xC1\x01\x2A";
+    msg.payload_size = 3;
+    PROCESS_REQUEST(true);
+
+    char expected[] = "\x61"              // ACK, tkl 1
+                      "\x80\x11\x11\x01"; // bad request, msg_id token
+    verify_payload(expected, sizeof(expected) - 1, &msg);
+    ANJ_UNIT_ASSERT_EQUAL(inst_create_call_count, 0);
 }
 
 ANJ_UNIT_TEST(dm_integration,
@@ -3616,6 +3923,27 @@ ANJ_UNIT_TEST(dm_integration, write_replace_operation_empty_string_plaintext) {
     ANJ_UNIT_ASSERT_EQUAL(strlen(res_4_buff), 0);
     ANJ_UNIT_ASSERT_EQUAL(transaction_end_results[TRANSACTION_END_RESULT_OBJ_1],
                           ANJ_DM_TRANSACTION_SUCCESS);
+}
+
+ANJ_UNIT_TEST(dm_integration,
+              write_replace_operation_empty_string_plaintext_validation_error) {
+    SET_UP();
+    strcpy(res_4_buff, "existing value");
+    msg.content_format = _ANJ_COAP_FORMAT_PLAINTEXT;
+    msg.operation = _ANJ_OP_DM_WRITE_REPLACE;
+    msg.uri = ANJ_MAKE_RESOURCE_PATH(111, 2, 4);
+    msg.payload = (uint8_t *) "";
+    msg.payload_size = 0;
+    validation_error = true;
+
+    PROCESS_REQUEST(false);
+    char expected[] = "\x61"              // ACK, tkl 1
+                      "\x80\x11\x11\x01"; // bad request, msg_id token
+    verify_payload(expected, sizeof(expected) - 1, &msg);
+
+    ANJ_UNIT_ASSERT_EQUAL(transaction_end_results[TRANSACTION_END_RESULT_OBJ_1],
+                          ANJ_DM_TRANSACTION_FAILURE);
+    validation_error = false;
 }
 
 // SenmlCBOR record can't be empty, so the request should be rejected

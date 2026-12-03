@@ -306,6 +306,11 @@ static int parse_senml_value(_anj_io_in_ctx_t *ctx) {
         } else {
             entry->type = ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
                           | ANJ_DATA_TYPE_UINT;
+            if (type == _ANJ_CBOR_LL_VALUE_UINT
+                    || type == _ANJ_CBOR_LL_VALUE_NEGATIVE_INT) {
+                // Untagged integers can represent a Time resource as well.
+                entry->type |= ANJ_DATA_TYPE_TIME;
+            }
         }
         if ((result = anj_cbor_ll_decoder_number(&ctx->decoder.senml_cbor.ctx,
                                                  &entry->value.number))) {

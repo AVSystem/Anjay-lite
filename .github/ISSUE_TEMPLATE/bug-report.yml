@@ -1,0 +1,225 @@
+# Copyright 2023-2026 AVSystem <avsystem@avsystem.com>
+# AVSystem Anjay Lite LwM2M SDK
+# All rights reserved.
+#
+# Licensed under AVSystem Anjay Lite LwM2M Client SDK - Non-Commercial License.
+# See the attached LICENSE file for details.
+
+name: Bug report
+description: Report a reproducible problem with Anjay Lite
+title: "[BUG] "
+labels: ["bug"]
+assignees: []
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### Security vulnerabilities
+
+        **Do not use this form to report security vulnerabilities.**
+
+        If this issue has or may have security implications - including crashes,
+        memory corruption, or memory checker errors - please report it privately
+        to **opensource@avsystem.com** instead.
+
+  - type: checkboxes
+    id: security-confirmation
+    attributes:
+      label: Security
+      options:
+        - label: I confirm that this report does not contain a known or suspected security vulnerability.
+          required: true
+
+  - type: checkboxes
+    id: duplicate-check
+    attributes:
+      label: Existing issues
+      description: |
+        Please check the [known issues and limitations](https://docs.avsystem.com/hubfs/Anjay_Lite_Docs/KnownIssuesAndLimitations.html)
+        and existing GitHub issues to see whether the problem has already been reported.
+      options:
+        - label: I have searched the existing issues and did not find a duplicate.
+          required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Briefly describe the problem.
+      placeholder: |
+        Describe what you are trying to do and what goes wrong.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual-behavior
+    attributes:
+      label: Actual behavior
+      description: What happens?
+      placeholder: |
+        Describe the observed behavior, including any relevant errors or failures.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-behavior
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: |
+        Please provide the smallest sequence of steps that reliably reproduces the issue.
+        If possible, include a minimal reproducer or a link to one.
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: markdown
+    attributes:
+      value: |
+        ## System information
+
+        The following information helps us reproduce and diagnose the problem.
+
+  - type: input
+    id: anjay-lite-version
+    attributes:
+      label: Anjay Lite version
+      description: Provide the exact Anjay Lite version or commit hash.
+      placeholder: "e.g. Anjay Lite 3.0.2 or commit abcdef1"
+    validations:
+      required: true
+
+  - type: input
+    id: lwm2m-server
+    attributes:
+      label: LwM2M server
+      description: |
+        Specify the LwM2M server and its version, if known.
+        Do not include credentials or private session URLs.
+      placeholder: "e.g. Coiote IoT Device Management"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: device-type
+    attributes:
+      label: Device type
+      options:
+        - Embedded device
+        - Linux
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: os-integration
+    attributes:
+      label: Operating system and Anjay Lite integration layer
+      description: Specify the OS and its version (or bare metal), and the compatibility layer or platform integration used with Anjay Lite.
+      placeholder: "e.g. Linux / built-in POSIX compatibility layer, or bare metal / custom integration"
+    validations:
+      required: true
+
+  - type: input
+    id: security-backend
+    attributes:
+      label: Security backend
+      description: Specify the DTLS backend and its exact version, or state that security is disabled.
+      placeholder: "e.g. Mbed TLS 3.6.7, custom anj_net_* implementation, or security disabled"
+    validations:
+      required: true
+
+  - type: textarea
+    id: build-information
+    attributes:
+      label: Compiler and build configuration
+      description: |
+        Please provide:
+        - compiler and version,
+        - relevant compiler flags,
+        - relevant CMake/build options (including `ANJ_*` settings),
+        - whether Anjay Lite was built from source or obtained as a pre-built binary.
+      placeholder: |
+        Compiler: arm-none-eabi-gcc 12.3
+        Build type: Release
+        Relevant CMake options: ...
+        Anjay Lite built from source / obtained from ...
+    validations:
+      required: false
+
+  - type: upload
+    id: configuration-files
+    attributes:
+      label: Configuration files
+      description: |
+        If available, please attach the configuration files used in your build:
+
+        - anj/anj_config.h used by your application:
+        - mbedtls_config.h, if using Mbed TLS.
+
+        Remove any sensitive or private information before uploading.
+    validations:
+      required: false
+
+  - type: textarea
+    id: anjay-lite-configuration
+    attributes:
+      label: Anjay Lite configuration
+      description: |
+        Please provide the relevant `anj_configuration_t` passed to `anj_core_init()`.
+        
+        Remove or replace any sensitive values before submitting.
+      placeholder: |
+        anj_t anj;
+        const anj_configuration_t CONFIG = {
+            .endpoint_name = "example-endpoint",
+            // ...
+        };
+
+        int result = anj_core_init(&anj, &CONFIG);
+      render: c
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Please provide logs covering the problem, preferably from before the issue occurs
+        until shortly after it occurs.
+
+        You can paste the relevant part here or attach the complete log file.
+      placeholder: Paste or attach relevant Anjay Lite logs here.
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional-information
+    attributes:
+      label: Additional information
+      description: |
+        Add anything else that may help us reproduce or diagnose the issue,
+        such as screenshots, packet captures, links to minimal reproductions,
+        or information about whether the issue occurred in earlier Anjay Lite versions.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: sensitive-data
+    attributes:
+      label: Sensitive information
+      options:
+        - label: I have removed credentials, private keys, PSKs, tokens and other sensitive information from this report and all attachments.
+          required: true

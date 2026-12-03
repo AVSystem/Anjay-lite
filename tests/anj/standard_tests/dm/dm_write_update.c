@@ -271,6 +271,60 @@ ANJ_UNIT_TEST(dm_write_update, write_handler) {
     ANJ_UNIT_ASSERT_EQUAL(call_result, ANJ_DM_TRANSACTION_SUCCESS);
 }
 
+// Bootstrap write is handled as write_partial_update
+ANJ_UNIT_TEST(dm_write_update, bootstrap_write_with_different_base_paths) {
+    const anj_uri_path_t base_paths[] = { ANJ_MAKE_OBJECT_PATH(1),
+                                          ANJ_MAKE_INSTANCE_PATH(1, 1),
+                                          ANJ_MAKE_RESOURCE_PATH(1, 1, 4) };
+    const anj_io_out_entry_t records[] = {
+        {
+            .type = ANJ_DATA_TYPE_INT,
+            .path = ANJ_MAKE_RESOURCE_INSTANCE_PATH(1, 1, 4, 1),
+            .value.int_value = 42
+        },
+        {
+            .type = ANJ_DATA_TYPE_INT,
+            .path = ANJ_MAKE_RESOURCE_INSTANCE_PATH(1, 1, 4, 2),
+            .value.int_value = 43
+        }
+    };
+
+    for (size_t i = 0; i < ANJ_ARRAY_SIZE(base_paths); ++i) {
+        // Each variant starts with Resource Instances 1 and 3.
+        TEST_INIT(anj, obj);
+        call_counter_res_create = 0;
+        ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_operation_begin(
+                &anj, _ANJ_OP_DM_WRITE_REPLACE, true, &base_paths[i]));
+        ANJ_UNIT_ASSERT_EQUAL(anj.dm.operation,
+                              _ANJ_OP_DM_WRITE_PARTIAL_UPDATE);
+
+        for (size_t j = 0; j < ANJ_ARRAY_SIZE(records); ++j) {
+            ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_write_entry(&anj, &records[j]));
+            ANJ_UNIT_ASSERT_EQUAL(call_iid, 1);
+            ANJ_UNIT_ASSERT_EQUAL(call_rid, 4);
+            ANJ_UNIT_ASSERT_EQUAL(call_riid, records[j].path.ids[ANJ_ID_RIID]);
+            ANJ_UNIT_ASSERT_TRUE(call_value == &records[j].value);
+        }
+
+        // Instance 1 is updated, instance 2 is added, and omitted instance 3
+        // is retained regardless of the request's base path.
+        ANJ_UNIT_ASSERT_EQUAL(call_counter_res_write, 2);
+        ANJ_UNIT_ASSERT_EQUAL(call_counter_res_create, 1);
+        ANJ_UNIT_ASSERT_EQUAL(res_insts[0], 1);
+        ANJ_UNIT_ASSERT_EQUAL(res_insts[1], 2);
+        ANJ_UNIT_ASSERT_EQUAL(res_insts[2], 3);
+        ANJ_UNIT_ASSERT_EQUAL(res_insts[3], ANJ_ID_INVALID);
+
+        ANJ_UNIT_ASSERT_SUCCESS(_anj_dm_bootstrap_operation_validate(&anj));
+        _anj_dm_bootstrap_operation_end(&anj, ANJ_DM_TRANSACTION_SUCCESS);
+        ANJ_UNIT_ASSERT_EQUAL(call_counter_begin, 1);
+        ANJ_UNIT_ASSERT_EQUAL(call_counter_validate, 1);
+        ANJ_UNIT_ASSERT_EQUAL(call_counter_end, 1);
+        ANJ_UNIT_ASSERT_EQUAL(call_result, ANJ_DM_TRANSACTION_SUCCESS);
+        ANJ_UNIT_ASSERT_FALSE(anj_core_ongoing_operation(&anj));
+    }
+}
+
 ANJ_UNIT_TEST(dm_write_update, write_string_in_chunk) {
     TEST_INIT(anj, obj);
 

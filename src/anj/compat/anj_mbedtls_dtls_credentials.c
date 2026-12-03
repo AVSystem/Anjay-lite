@@ -254,9 +254,9 @@ static int load_certificate(_anj_mbedtls_ssl_socket_t *secure_socket) {
     anj_net_certificate_info_t *cert_info = &security->data.cert;
 
     if (cert_info->client_cert.source == ANJ_CRYPTO_DATA_SOURCE_EMPTY
-#        ifndef ANJ_ALLOW_INSECURE_SERVER_CERTIFICATE_SKIP
+#        ifndef ANJ_INSECURE_SKIP_SERVER_CERTIFICATE
             || cert_info->server_cert.source == ANJ_CRYPTO_DATA_SOURCE_EMPTY
-#        endif // ANJ_ALLOW_INSECURE_SERVER_CERTIFICATE_SKIP
+#        endif // ANJ_INSECURE_SKIP_SERVER_CERTIFICATE
             || cert_info->private_key.source == ANJ_CRYPTO_DATA_SOURCE_EMPTY) {
         mbedtls_log(L_ERROR, "X.509 certificate or private key not set");
         return -1;

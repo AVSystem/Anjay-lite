@@ -192,8 +192,8 @@ Anjay Lite uses ``ANJ_NET_CERTIFICATE_DOMAIN_ISSUED_CERTIFICATE``.
    By default, certificate-based DTLS connections require the Server Public Key
    resource (``/0/x/4``) to be configured. Missing server certificate material is
    treated as a configuration error. Enabling
-   ``ANJ_ALLOW_INSECURE_SERVER_CERTIFICATE_SKIP`` disables this requirement and
-   disables server certificate verification for such connections; this is
+   ``ANJ_INSECURE_SKIP_SERVER_CERTIFICATE`` disables this requirement and
+   disables server certificate verification for all connections; this is
    insecure and must only be used in tests.
 
 Mbed TLS clock integration

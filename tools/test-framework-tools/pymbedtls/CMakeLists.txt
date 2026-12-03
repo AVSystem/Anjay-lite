@@ -39,7 +39,7 @@ set_target_properties(pymbedtls PROPERTIES
 
 # These variables may also be supplied through the environment, which is
 # convenient when pymbedtls is built through pip/py-build-cmake.
-foreach(_var MBEDTLS_ROOT_DIR MBEDTLS_VERSION MBEDTLS_CFG_STR MBEDTLS_CACHE_DIR)
+foreach(_var MBEDTLS_ROOT_DIR MBEDTLS_VERSION MBEDTLS_CFG_STR)
     if(NOT DEFINED ${_var} AND DEFINED ENV{${_var}})
         set(${_var} "$ENV{${_var}}")
     endif()
@@ -77,12 +77,8 @@ else()
             set(MBEDTLS_VERSION_NORMALIZED "v${MBEDTLS_VERSION_NORMALIZED}")
         endif()
         set(MBEDTLS_VERSION_FLAG "--version" "${MBEDTLS_VERSION_NORMALIZED}")
-    endif()
-
-    if("${MBEDTLS_CACHE_DIR}" STREQUAL "")
-        # Keep the dependency cache with py-build-cmake's persistent build tree
-        # instead of relying on the source directory being a Git checkout.
-        set(MBEDTLS_CACHE_DIR "${CMAKE_CURRENT_BINARY_DIR}/.mbedtls_cache")
+    else()
+        set(MBEDTLS_VERSION_FLAG "--version" "v3.6.8")
     endif()
 
     find_package(Python3 COMPONENTS Interpreter)
@@ -97,7 +93,6 @@ install Python 3 and try again.
     execute_process(
         COMMAND
             "${Python3_EXECUTABLE}" "${MBEDTLS_CACHE_SCRIPT}"
-            "--cache-dir" "${MBEDTLS_CACHE_DIR}"
             "--make-PIC"
             ${MBEDTLS_VERSION_FLAG}
             ${MBEDTLS_CONFIG_FLAG}

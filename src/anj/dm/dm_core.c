@@ -75,6 +75,9 @@ const anj_dm_obj_t *_anj_dm_find_obj(const _anj_dm_data_model_t *dm,
 
 const anj_dm_obj_inst_t *_anj_dm_find_inst(const anj_dm_obj_t *obj,
                                            anj_iid_t iid) {
+    if (iid == ANJ_ID_INVALID) {
+        return NULL;
+    }
     for (uint16_t idx = 0; idx < obj->max_inst_count; idx++) {
         if (obj->insts[idx].iid == iid) {
             return &obj->insts[idx];
@@ -98,6 +101,9 @@ static const anj_dm_res_t *_anj_dm_find_res(const anj_dm_obj_inst_t *inst,
 }
 
 bool _anj_dm_res_inst_exists(const anj_dm_res_t *res, anj_riid_t riid) {
+    if (riid == ANJ_ID_INVALID) {
+        return false;
+    }
     for (uint16_t idx = 0; idx < res->max_inst_count; idx++) {
         if (res->insts[idx] == riid) {
             return true;
@@ -142,55 +148,91 @@ int _anj_dm_get_obj_ptr_ensure_transaction_begin(anj_t *anj,
     return ANJ_DM_ERR_NOT_FOUND;
 }
 
+bool _anj_dm_path_exists(_anj_dm_data_model_t *dm, const anj_uri_path_t *path) {
+    assert(dm && path);
+
+    // object
+    if (!anj_uri_path_has(path, ANJ_ID_OID)) {
+        return true;
+    }
+    const anj_dm_obj_t *obj = _anj_dm_find_obj(dm, path->ids[ANJ_ID_OID]);
+    if (!obj) {
+        return false;
+    }
+
+    // instance
+    if (!anj_uri_path_has(path, ANJ_ID_IID)) {
+        return true;
+    }
+    const anj_dm_obj_inst_t *inst =
+            _anj_dm_find_inst(obj, path->ids[ANJ_ID_IID]);
+    if (!inst) {
+        return false;
+    }
+
+    // resource
+    if (!anj_uri_path_has(path, ANJ_ID_RID)) {
+        return true;
+    }
+    const anj_dm_res_t *res = _anj_dm_find_res(inst, path->ids[ANJ_ID_RID]);
+    if (!res) {
+        return false;
+    }
+
+    // resource instance
+    if (!anj_uri_path_has(path, ANJ_ID_RIID)) {
+        return true;
+    }
+
+    if (!_anj_dm_res_inst_exists(res, path->ids[ANJ_ID_RIID])) {
+        return false;
+    }
+    return true;
+}
+
 int _anj_dm_get_obj_ptrs(const anj_dm_obj_t *obj,
                          const anj_uri_path_t *path,
                          _anj_dm_entity_ptrs_t *out_ptrs) {
     assert(obj && path && out_ptrs);
 
-    const anj_dm_obj_inst_t *inst = NULL;
-    const anj_dm_res_t *res = NULL;
-    anj_riid_t riid = ANJ_ID_INVALID;
+    out_ptrs->obj = obj;
+    out_ptrs->inst = NULL;
+    out_ptrs->res = NULL;
+    out_ptrs->riid = ANJ_ID_INVALID;
 
     if (!anj_uri_path_has(path, ANJ_ID_IID)) {
-        goto finalize;
+        return 0;
     }
 
-    inst = _anj_dm_find_inst(obj, path->ids[ANJ_ID_IID]);
-    if (!inst) {
+    out_ptrs->inst = _anj_dm_find_inst(obj, path->ids[ANJ_ID_IID]);
+    if (!out_ptrs->inst) {
         dm_log(L_WARNING, "Instance not found %s", _ANJ_DEBUG_URI_PATH(path));
         return ANJ_DM_ERR_NOT_FOUND;
     }
     if (!anj_uri_path_has(path, ANJ_ID_RID)) {
-        goto finalize;
+        return 0;
     }
 
-    res = _anj_dm_find_res(inst, path->ids[ANJ_ID_RID]);
-    if (!res) {
+    out_ptrs->res = _anj_dm_find_res(out_ptrs->inst, path->ids[ANJ_ID_RID]);
+    if (!out_ptrs->res) {
         dm_log(L_ERROR, "Resource not found %s", _ANJ_DEBUG_URI_PATH(path));
         return ANJ_DM_ERR_NOT_FOUND;
     }
     if (!anj_uri_path_has(path, ANJ_ID_RIID)) {
-        goto finalize;
+        return 0;
     }
-    if (!_anj_dm_is_multi_instance_resource(res->kind)) {
+    if (!_anj_dm_is_multi_instance_resource(out_ptrs->res->kind)) {
         dm_log(L_ERROR, "Resource is not multi-instance %s",
                _ANJ_DEBUG_URI_PATH(path));
         return ANJ_DM_ERR_NOT_FOUND;
     }
 
-    if (!_anj_dm_res_inst_exists(res, path->ids[ANJ_ID_RIID])) {
+    if (!_anj_dm_res_inst_exists(out_ptrs->res, path->ids[ANJ_ID_RIID])) {
         dm_log(L_WARNING, "Resource Instance not found %s",
                _ANJ_DEBUG_URI_PATH(path));
         return ANJ_DM_ERR_NOT_FOUND;
     }
-    riid = path->ids[ANJ_ID_RIID];
-
-finalize:
-    out_ptrs->obj = obj;
-    out_ptrs->inst = inst;
-    out_ptrs->res = res;
-    out_ptrs->riid = riid;
-
+    out_ptrs->riid = path->ids[ANJ_ID_RIID];
     return 0;
 }
 
@@ -214,7 +256,12 @@ int _anj_dm_operation_begin(anj_t *anj,
     // for bootstrap procedure op_in_progress is not unset beetween operations
     assert(!dm->op_in_progress || is_bootstrap_request);
 
-    dm->operation = operation;
+    // Bootstrap-Write uses PUT on the wire, like a write-replace operation, but
+    // is handled like a partial update.
+    dm->operation =
+            is_bootstrap_request && operation == _ANJ_OP_DM_WRITE_REPLACE
+                    ? _ANJ_OP_DM_WRITE_PARTIAL_UPDATE
+                    : operation;
     dm->bootstrap_operation = is_bootstrap_request;
     dm->op_in_progress = true;
 
@@ -224,7 +271,7 @@ int _anj_dm_operation_begin(anj_t *anj,
         }
     }
 
-    switch (operation) {
+    switch (dm->operation) {
 #ifdef ANJ_WITH_COMPOSITE_OPERATIONS
     case _ANJ_OP_DM_READ_COMP:
         dm->op_count = 0;

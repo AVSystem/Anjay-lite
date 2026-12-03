@@ -1,5 +1,26 @@
 # Changelog
 
+## Anjay Lite 3.1.0 (December 3rd, 2026)
+
+### BREAKING CHANGES
+- Flag `ANJ_ALLOW_INSECURE_SERVER_CERTIFICATE_SKIP` was renamed to
+`ANJ_INSECURE_SKIP_SERVER_CERTIFICATE` and the decription was enhanced.
+- Bootstrap Write now uses Write-Update semantics: existing Object Instances
+  are no longer reset and existing Resource Instances are preserved.
+
+### Improvements
+- Added support for object-level Bootstrap Write that creates and updates
+  multiple Object Instances in a single request.
+- Added Current Time resource (`/3/0/13`) in the Device Object.
+
+### Bugfixes
+- Fixed cleanup of Push and Pull firmware downloads after failed or timed-out Write transactions.
+- Fixed DTLS payload MTU calculation in the Mbed TLS integration.
+- Fixed rejection of Time values encoded as integers without CBOR tag 1 in
+  CBOR, LwM2M CBOR, and SenML CBOR Write payloads.
+- Fixed handling of CoAP ACK and RST messages whose Message IDs match cached
+  server requests.
+
 ## Anjay Lite 3.0.2 (September 10th, 2026)
 
 ### Bugfixes
@@ -8,7 +29,6 @@
 - Fixed a bug where CoAP downloader didn't send Empty ACK in separate response
   mode at the end of the download and after the last block before calling 
   `anj_coap_downloader_suspend()`.
-
 
 ## Anjay Lite 3.0.1 (August 28th, 2026)
 

@@ -159,8 +159,12 @@ static int validate_uri_path(_anj_op_t operation, anj_uri_path_t *uri) {
         }
         break;
     case _ANJ_OP_DM_WRITE_PARTIAL_UPDATE:
-    case _ANJ_OP_DM_WRITE_REPLACE:
         if (!anj_uri_path_has(uri, ANJ_ID_IID)) {
+            return _ANJ_ERR_INPUT_ARG;
+        }
+        break;
+    case _ANJ_OP_DM_WRITE_REPLACE:
+        if (!anj_uri_path_has(uri, ANJ_ID_OID)) {
             return _ANJ_ERR_INPUT_ARG;
         }
         break;

@@ -35,14 +35,6 @@ still in progress.
 See :doc:`/AdvancedTopics/AT-MbedTLSBestPractices` for additional details and configuration
 considerations.
 
-Multi-Instance Bootstrap Write is not allowed
----------------------------------------------
-
-Bootstrap-Write requests that target only an Object and include multiple
-Object Instances in one payload aren't supported.
-Use separate Bootstrap-Write requests for each instance instead.
-LwM2M 1.2 explicitly allows object-level Bootstrap-Write with multiple instances in one message.
-
 Notification storing when offline
 ---------------------------------
 
@@ -143,13 +135,32 @@ Anjay Lite has some limitations related to OSCORE support:
    using the Echo option after completing Appendix B.2 procedure seems
    redundant. Accordingly, Echo is not implemented in Anjay Lite.
 
-Firmware Update cleanup after failed or timed-out Write
--------------------------------------------------------
+Write Replace operation on object instance level for LwM2M version 1.1 and earlier
+----------------------------------------------------------------------------------
 
-The Firmware Update process is not properly terminated and cleaned up when a
-FOTA Push transfer times out while a Write operation is in progress. A similar
-issue occurs when a Write operation fails in either Push or Pull mode.
+For LwM2M version 1.1 and earlier, in the case of a Write-Replace operation at
+the object instance level, the specification requires all resources marked as
+mandatory to be included in the payload, while omitted optional resources must
+be removed. The internal object implementations in Anjay Lite do not follow
+either of these requirements.
 
-In these cases, the Firmware Update cleanup procedure is not executed
-correctly, which may leave resources associated with the ongoing update
-allocated and the Firmware Update process in an inconsistent state.
+However, user-defined object implementations are free to handle this differently,
+and the library allows them to be implemented in a way that satisfies the rules
+mentioned above. It is also worth noting that version 1.2 of the specification is
+more permissive in this regard, and the implementation of Anjay Lite's internal
+objects is correct with respect to that version.
+
+Write-Composite operations may succeed for non-existent resources
+-----------------------------------------------------------------
+
+When a Write-Composite operation targets multiple resources, some of which do not
+exist in the data model, Anjay Lite may incorrectly report the operation as
+successful. This behavior is inconsistent and depends on the content format and
+payload used.
+
+According to the LwM2M 1.2 specification, Write-Composite operations must be
+atomic, and the client must verify that all targeted resources exist before
+processing the request. If any of the targeted resources are missing, the entire
+operation must be rejected. However, Anjay Lite does not always enforce this
+requirement and may accept requests targeting non-existent resources, potentially
+resulting in partial updates.

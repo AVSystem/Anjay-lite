@@ -400,16 +400,8 @@ static uint8_t _dm_read_payload(void *arg_ptr,
         break;
 #endif // ANJ_WITH_COMPOSITE_OPERATIONS
     case _ANJ_OP_DM_CREATE:
-        // HACK: Create operation has no payload, so we have to create an
-        // instance here
-        if (!ctx->op_ctx.write_ctx.instance_creation_attempted) {
-            ret_val = _anj_dm_create_object_instance(anj, ANJ_ID_INVALID);
-            if (ret_val) {
-                return map_dm_err_to_coap_code(ret_val);
-            }
-            ctx->op_ctx.write_ctx.instance_creation_attempted = true;
-            ret_val = _anj_dm_operation_validate(anj);
-        }
+        // If the create operation did not have an IID provided, we include the
+        // created IID in the response.
         if (!ctx->iid_provided) {
             dm_log(L_DEBUG, "Adding created IID to the response");
             out_params->with_create_path = true;
@@ -468,14 +460,45 @@ static int process_write(anj_t *anj,
                 return ANJ_DM_ERR_UNAUTHORIZED;
             }
 #endif // ANJ_WITH_COMPOSITE_OPERATIONS
+
+            // Create a new object instance before writing to it, if it hasn't
+            // been created yet.
             if (ctx->operation == _ANJ_OP_DM_CREATE
-                    && !ctx->op_ctx.write_ctx.instance_creation_attempted) {
+                    && !ctx->op_ctx.write_ctx.instance_created) {
                 ret_dm = _anj_dm_create_object_instance(anj,
                                                         path->ids[ANJ_ID_IID]);
                 if (ret_dm) {
                     return ret_dm;
                 }
             }
+            // Each Bootstrap-Write record may target a different instance.
+            // Create it before resolving the resource type or writing its
+            // value.
+            if (_anj_dm_is_bootstrap_write_operation(ctx)) {
+                // Additional check here to prevent creating instances outside
+                // of the request path.
+                if (anj_uri_path_outside_base(path,
+                                              &ctx->op_ctx.write_ctx.path)) {
+                    dm_log(L_ERROR, "Write record outside of request path");
+                    return ANJ_DM_ERR_BAD_REQUEST;
+                }
+                if (!anj_uri_path_has(path, ANJ_ID_IID)
+                        || path->ids[ANJ_ID_IID] == ANJ_ID_INVALID) {
+                    dm_log(L_ERROR, "Instance ID not provided");
+                    return ANJ_COAP_CODE_BAD_REQUEST;
+                }
+                if (!_anj_dm_path_exists(
+                            &anj->dm,
+                            &ANJ_MAKE_INSTANCE_PATH(path->ids[ANJ_ID_OID],
+                                                    path->ids[ANJ_ID_IID]))) {
+                    ret_dm = _anj_dm_create_object_instance(
+                            anj, path->ids[ANJ_ID_IID]);
+                    if (ret_dm) {
+                        return ret_dm;
+                    }
+                }
+            }
+
             record.path = *path;
             if (ctx->operation == _ANJ_OP_DM_CREATE) {
                 record.path.ids[ANJ_ID_IID] =
@@ -484,12 +507,47 @@ static int process_write(anj_t *anj,
         }
         if (ret_anj == _ANJ_IO_WANT_TYPE_DISAMBIGUATION) {
             assert(ctx->operation != _ANJ_OP_DM_READ_COMP);
+            // If _anj_dm_get_resource_type does not find the resource or
+            // resource instance path in the data model, then it will not touch
+            // record.type value, and we will be able to use it in the condition
+            // below.
             ret_dm = _anj_dm_get_resource_type(anj, &record.path, &record.type);
             if (ret_dm) {
-                return ret_dm;
+                if ((ctx->operation == _ANJ_OP_DM_WRITE_PARTIAL_UPDATE
+                     || ctx->operation == _ANJ_OP_DM_WRITE_REPLACE)
+                        && !_anj_dm_path_exists(&anj->dm, &record.path)
+                        && _anj_dm_write_path_can_be_ignored(&anj->dm,
+                                                             &record.path)) {
+                    ret_dm = 0;
+                    // This resource will be ignored, so only consuming its
+                    // value matters.
+                    // For write on object instance level, only LwM2M CBOR,
+                    // SenML CBOR, and TLV can be used to create the payload.
+                    // LwM2M CBOR needs disambiguation for numeric types
+                    // (INT, UINT, DOUBLE) and text (STRING vs Objlnk).
+                    // SenML CBOR needs it for numeric types only; STRING and
+                    // Objlnk are distinguished by their SenML labels.
+                    // Other data types in these CBOR formats are consumed by
+                    // the first _anj_io_in_ctx_get_entry() call.
+                    // Ambiguous text can be read as STRING (including Objlnk),
+                    // and ambiguous numbers as DOUBLE. TLV has no value-type
+                    // information, so STRING remains a candidate and lets us
+                    // consume the bytes without interpreting them as a
+                    // fixed-size numeric value.
+                    if (record.type & ANJ_DATA_TYPE_STRING) {
+                        record.type = ANJ_DATA_TYPE_STRING;
+                    } else {
+                        record.type = ANJ_DATA_TYPE_DOUBLE;
+                    }
+                    ret_anj = _anj_io_in_ctx_get_entry(
+                            &anj->anj_io.in_ctx, &record.type, &value, &path);
+                } else {
+                    return ret_dm;
+                }
+            } else {
+                ret_anj = _anj_io_in_ctx_get_entry(&anj->anj_io.in_ctx,
+                                                   &record.type, &value, &path);
             }
-            ret_anj = _anj_io_in_ctx_get_entry(&anj->anj_io.in_ctx,
-                                               &record.type, &value, &path);
         }
         if (!ret_anj) {
 #ifdef ANJ_WITH_COMPOSITE_OPERATIONS
@@ -695,21 +753,32 @@ void _anj_dm_process_request(anj_t *anj,
                                          : ANJ_COAP_CODE_CHANGED;
             if (ret_val) {
                 ret_val = map_anj_io_err_to_coap_code(ret_val);
+                break;
             }
             // Plain Text and Opaque content formats can legally represent an
             // empty resource value using an empty payload. In that case, the
             // exchange layer does not invoke the write_payload callback, so
             // process the payload here. Create operation can be legally empty,
             // but we don't process it here.
-            if (!ret_val && !request->payload_size
-                    && ctx->operation != _ANJ_OP_DM_CREATE) {
+            if (!request->payload_size && ctx->operation != _ANJ_OP_DM_CREATE) {
                 if (request->content_format == _ANJ_COAP_FORMAT_PLAINTEXT
                         || request->content_format
                                        == _ANJ_COAP_FORMAT_OPAQUE_STREAM) {
                     ret_val = process_write(anj, request->payload, 0, true);
+                    if (!ret_val) {
+                        ret_val = _anj_dm_operation_validate(anj);
+                    }
                 } else {
                     dm_log(L_ERROR, "Invalid request");
                     ret_val = ANJ_COAP_CODE_BAD_REQUEST;
+                }
+            }
+            // If create operation is empty, we have to create an instance
+            // explicitly.
+            if (!request->payload_size && ctx->operation == _ANJ_OP_DM_CREATE) {
+                ret_val = _anj_dm_create_object_instance(anj, ANJ_ID_INVALID);
+                if (!ret_val) {
+                    ret_val = _anj_dm_operation_validate(anj);
                 }
             }
             break;

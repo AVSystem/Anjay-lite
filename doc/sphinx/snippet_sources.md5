@@ -44,6 +44,6 @@ bc5c708ce7108bba8f8e1db3f0bead87	examples/tutorial/firmware-update-downloader-su
 a097e799d244fff90a8de4b2df96984d	examples/tutorial/firmware-update/src/main.c
 6c5f93ba60ea2156412065b5f56fc830	include_public/anj/core.h
 73d86c6d4b24a03958abf3badbed9b4c	include_public/anj/defs.h
-0074abea7cf64b7bf7dd38f329ef11ef	include_public/anj/dm/fw_update.h
+a7e1b88273f216a4a637541d0139fd07	include_public/anj/dm/fw_update.h
 a430debc1833996dcd75232db90bec01	src/anj/compat/posix/anj_rng.c
 08b8b12d80e27ec4090986b3bbecdb45	src/anj/compat/posix/anj_time.c

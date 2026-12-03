@@ -54,7 +54,8 @@ ANJ_UNIT_TEST(cbor_in_resource, single_instance) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -97,7 +98,8 @@ ANJ_UNIT_TEST(cbor_in_resource, single_instance_indefinite_array) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -140,7 +142,8 @@ ANJ_UNIT_TEST(cbor_in_resource, single_instance_indefinite_map) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -182,7 +185,8 @@ ANJ_UNIT_TEST(cbor_in_resource_permuted, single_instance) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -230,7 +234,8 @@ ANJ_UNIT_TEST(cbor_in_resource, single_instance_but_more_than_one) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -317,7 +322,8 @@ ANJ_UNIT_TEST(cbor_in_resource_permuted, single_instance_but_more_than_one) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -369,7 +375,8 @@ ANJ_UNIT_TEST(cbor_in_resource, multiple_instance) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path,
                            &ANJ_MAKE_RESOURCE_INSTANCE_PATH(13, 26, 1, 4));
@@ -386,7 +393,8 @@ ANJ_UNIT_TEST(cbor_in_resource, multiple_instance) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path,
                            &ANJ_MAKE_RESOURCE_INSTANCE_PATH(13, 26, 1, 5));
@@ -493,7 +501,8 @@ ANJ_UNIT_TEST(cbor_in_resource_permuted, multiple_instance) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path,
                            &ANJ_MAKE_RESOURCE_INSTANCE_PATH(13, 26, 1, 4));
@@ -510,7 +519,8 @@ ANJ_UNIT_TEST(cbor_in_resource_permuted, multiple_instance) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path,
                            &ANJ_MAKE_RESOURCE_INSTANCE_PATH(13, 26, 1, 5));
@@ -554,7 +564,8 @@ ANJ_UNIT_TEST(cbor_in_instance, with_simple_resource) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -602,7 +613,8 @@ ANJ_UNIT_TEST(cbor_in_instance, with_more_than_one_resource) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -617,7 +629,8 @@ ANJ_UNIT_TEST(cbor_in_instance, with_more_than_one_resource) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 2));
 
@@ -665,7 +678,8 @@ ANJ_UNIT_TEST(cbor_in_object, with_single_instance_and_some_resources) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -680,7 +694,8 @@ ANJ_UNIT_TEST(cbor_in_object, with_single_instance_and_some_resources) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 2));
 
@@ -741,7 +756,8 @@ ANJ_UNIT_TEST(cbor_in_object, with_some_instances_and_some_resources) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -756,7 +772,8 @@ ANJ_UNIT_TEST(cbor_in_object, with_some_instances_and_some_resources) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 2));
 
@@ -771,7 +788,8 @@ ANJ_UNIT_TEST(cbor_in_object, with_some_instances_and_some_resources) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 27, 3));
 
@@ -786,7 +804,8 @@ ANJ_UNIT_TEST(cbor_in_object, with_some_instances_and_some_resources) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 27, 4));
 
@@ -971,7 +990,8 @@ ANJ_UNIT_TEST(cbor_in_value, value_too_large_for_int) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -1005,7 +1025,8 @@ ANJ_UNIT_TEST(cbor_in_value, unsigned_int) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -1047,7 +1068,8 @@ ANJ_UNIT_TEST(cbor_in_value, negative_int) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -1089,11 +1111,121 @@ ANJ_UNIT_TEST(cbor_in_value, negative_int_as_unsigned) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
     type = ANJ_DATA_TYPE_UINT;
+    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
+                          _ANJ_IO_ERR_FORMAT);
+}
+
+static void test_time_value(void *payload,
+                            size_t payload_size,
+                            int64_t expected_value,
+                            anj_data_type_t type,
+                            int expected_initial_result) {
+    _anj_io_in_ctx_t ctx;
+    ANJ_UNIT_ASSERT_SUCCESS(_anj_io_in_ctx_init(
+            &ctx, _ANJ_OP_DM_WRITE_PARTIAL_UPDATE,
+            &ANJ_MAKE_RESOURCE_PATH(3, 0, 13), _ANJ_COAP_FORMAT_SENML_CBOR));
+    ANJ_UNIT_ASSERT_SUCCESS(
+            _anj_io_in_ctx_feed_payload(&ctx, payload, payload_size, true));
+
+    size_t count;
+    ANJ_UNIT_ASSERT_SUCCESS(_anj_io_in_ctx_get_entry_count(&ctx, &count));
+    ANJ_UNIT_ASSERT_EQUAL(count, 1);
+
+    const anj_res_value_t *value;
+    const anj_uri_path_t *path;
+    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
+                          expected_initial_result);
+    if (expected_initial_result == _ANJ_IO_WANT_TYPE_DISAMBIGUATION) {
+        ANJ_UNIT_ASSERT_TRUE(type & ANJ_DATA_TYPE_TIME);
+        ANJ_UNIT_ASSERT_NULL(value);
+        anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(3, 0, 13));
+
+        type = ANJ_DATA_TYPE_TIME;
+        ANJ_UNIT_ASSERT_SUCCESS(
+                _anj_io_in_ctx_get_entry(&ctx, &type, &value, &path));
+    }
+    ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_TIME);
+    ANJ_UNIT_ASSERT_EQUAL(value->time_value, expected_value);
+    anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(3, 0, 13));
+
+    type = ANJ_DATA_TYPE_ANY;
+    ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
+                          _ANJ_IO_EOF);
+}
+
+ANJ_UNIT_TEST(cbor_in_value, time_with_tag) {
+    // Tag 1, 2026-11-11T22:22:22Z.
+    // SenML: [{bn: "/3/0/13", n: "", v: ...}]
+    char RESOURCE[] = "\x81\xA3\x21\x67/3/0/13\x00\x60\x02"
+                      "\xC1\x1A\x6A\xF4\xEA\x9E";
+    test_time_value(RESOURCE, sizeof(RESOURCE) - 1, 1794435742,
+                    ANJ_DATA_TYPE_TIME, 0);
+    test_time_value(RESOURCE, sizeof(RESOURCE) - 1, 1794435742,
+                    ANJ_DATA_TYPE_ANY, 0);
+}
+
+ANJ_UNIT_TEST(cbor_in_value, time_without_tag) {
+    // Untagged integer, 2026-11-11T22:22:22Z.
+    // SenML: [{bn: "/3/0/13", n: "", v: ...}]
+    char RESOURCE[] = "\x81\xA3\x21\x67/3/0/13\x00\x60\x02"
+                      "\x1A\x6A\xF4\xEA\x9E";
+    test_time_value(RESOURCE, sizeof(RESOURCE) - 1, 1794435742,
+                    ANJ_DATA_TYPE_TIME, 0);
+    test_time_value(RESOURCE, sizeof(RESOURCE) - 1, 1794435742,
+                    ANJ_DATA_TYPE_ANY, _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
+}
+
+ANJ_UNIT_TEST(cbor_in_value, negative_time_without_tag) {
+    // Untagged integer, 1969-12-31T23:59:17Z.
+    // SenML: [{bn: "/3/0/13", n: "", v: ...}]
+    char RESOURCE[] = "\x81\xA3\x21\x67/3/0/13\x00\x60\x02"
+                      "\x38\x2A";
+    test_time_value(RESOURCE, sizeof(RESOURCE) - 1, -43, ANJ_DATA_TYPE_TIME, 0);
+    test_time_value(RESOURCE, sizeof(RESOURCE) - 1, -43, ANJ_DATA_TYPE_ANY,
+                    _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
+}
+
+ANJ_UNIT_TEST(cbor_in_value, time_without_tag_boundaries) {
+    // SenML: [{bn: "/3/0/13", n: "", v: ...}]
+    char MIN_TIME[] = "\x81\xA3\x21\x67/3/0/13\x00\x60\x02"
+                      "\x3B\x7F\xFF\xFF\xFF\xFF\xFF\xFF\xFF";
+    char MAX_TIME[] = "\x81\xA3\x21\x67/3/0/13\x00\x60\x02"
+                      "\x1B\x7F\xFF\xFF\xFF\xFF\xFF\xFF\xFF";
+    char ZERO_TIME[] = "\x81\xA3\x21\x67/3/0/13\x00\x60\x02\x00";
+    test_time_value(MIN_TIME, sizeof(MIN_TIME) - 1, INT64_MIN,
+                    ANJ_DATA_TYPE_TIME, 0);
+    test_time_value(MIN_TIME, sizeof(MIN_TIME) - 1, INT64_MIN,
+                    ANJ_DATA_TYPE_ANY, _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
+    test_time_value(MAX_TIME, sizeof(MAX_TIME) - 1, INT64_MAX,
+                    ANJ_DATA_TYPE_TIME, 0);
+    test_time_value(MAX_TIME, sizeof(MAX_TIME) - 1, INT64_MAX,
+                    ANJ_DATA_TYPE_ANY, _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
+    test_time_value(ZERO_TIME, sizeof(ZERO_TIME) - 1, 0, ANJ_DATA_TYPE_TIME, 0);
+    test_time_value(ZERO_TIME, sizeof(ZERO_TIME) - 1, 0, ANJ_DATA_TYPE_ANY,
+                    _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
+}
+
+ANJ_UNIT_TEST(cbor_in_value, time_without_tag_out_of_range) {
+    // INT64_MAX + 1 cannot be represented as a Time resource value.
+    // SenML: [{bn: "/3/0/13", n: "", v: ...}]
+    char RESOURCE[] = "\x81\xA3\x21\x67/3/0/13\x00\x60\x02"
+                      "\x1B\x80\x00\x00\x00\x00\x00\x00\x00";
+    _anj_io_in_ctx_t ctx;
+    ANJ_UNIT_ASSERT_SUCCESS(_anj_io_in_ctx_init(
+            &ctx, _ANJ_OP_DM_WRITE_PARTIAL_UPDATE,
+            &ANJ_MAKE_RESOURCE_PATH(3, 0, 13), _ANJ_COAP_FORMAT_SENML_CBOR));
+    ANJ_UNIT_ASSERT_SUCCESS(_anj_io_in_ctx_feed_payload(
+            &ctx, RESOURCE, sizeof(RESOURCE) - 1, true));
+
+    anj_data_type_t type = ANJ_DATA_TYPE_TIME;
+    const anj_res_value_t *value;
+    const anj_uri_path_t *path;
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_ERR_FORMAT);
 }
@@ -1198,7 +1330,8 @@ ANJ_UNIT_TEST(cbor_in_value, u64_as_double_within_range) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -1240,7 +1373,8 @@ ANJ_UNIT_TEST(cbor_in_value, u64_as_double_out_of_range) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -1283,7 +1417,8 @@ ANJ_UNIT_TEST(cbor_in_value, i64_as_double_within_range) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -1325,7 +1460,8 @@ ANJ_UNIT_TEST(cbor_in_value, i64_as_double_out_of_range) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -2777,7 +2913,8 @@ ANJ_UNIT_TEST(cbor_in_error, invalid_disambiguation_and_double_eof) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -2785,7 +2922,8 @@ ANJ_UNIT_TEST(cbor_in_error, invalid_disambiguation_and_double_eof) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -2794,7 +2932,8 @@ ANJ_UNIT_TEST(cbor_in_error, invalid_disambiguation_and_double_eof) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(13, 26, 1));
 
@@ -2845,7 +2984,8 @@ ANJ_UNIT_TEST(cbor_in_basename, out_of_order_concatenation) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(2137, 69, 420));
 
@@ -2887,7 +3027,8 @@ ANJ_UNIT_TEST(cbor_in_basename, basename_without_name) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_INSTANCE_PATH(1, 2, 3, 4));
 
@@ -2933,7 +3074,8 @@ ANJ_UNIT_TEST(cbor_in_basename, basename_persistence) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(2137, 69, 420));
 
@@ -2948,7 +3090,8 @@ ANJ_UNIT_TEST(cbor_in_basename, basename_persistence) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_PATH(21, 3, 7));
 
@@ -3211,7 +3354,8 @@ ANJ_UNIT_TEST(cbor_in_huge, huge_payload) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(
             path, &ANJ_MAKE_RESOURCE_INSTANCE_PATH(10000, 10001, 10002, 10003));
@@ -3228,7 +3372,8 @@ ANJ_UNIT_TEST(cbor_in_huge, huge_payload) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(
             path, &ANJ_MAKE_RESOURCE_INSTANCE_PATH(10000, 10001, 10002, 10004));
@@ -3245,7 +3390,8 @@ ANJ_UNIT_TEST(cbor_in_huge, huge_payload) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(
             path, &ANJ_MAKE_RESOURCE_INSTANCE_PATH(10000, 10001, 10002, 10005));
@@ -3262,7 +3408,8 @@ ANJ_UNIT_TEST(cbor_in_huge, huge_payload) {
     ANJ_UNIT_ASSERT_EQUAL(_anj_io_in_ctx_get_entry(&ctx, &type, &value, &path),
                           _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(
             path, &ANJ_MAKE_RESOURCE_INSTANCE_PATH(20001, 20002, 20003, 20004));
@@ -3581,7 +3728,8 @@ ANJ_UNIT_TEST(cbor_in_huge, huge_payload_split) {
         }
         ANJ_UNIT_ASSERT_EQUAL(result, _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
         ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                            | ANJ_DATA_TYPE_UINT);
+                                            | ANJ_DATA_TYPE_UINT
+                                            | ANJ_DATA_TYPE_TIME);
         ANJ_UNIT_ASSERT_NULL(value);
         anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_INSTANCE_PATH(
                                              10000, 10001, 10002, 10003));
@@ -3609,7 +3757,8 @@ ANJ_UNIT_TEST(cbor_in_huge, huge_payload_split) {
         }
         ANJ_UNIT_ASSERT_EQUAL(result, _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
         ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                            | ANJ_DATA_TYPE_UINT);
+                                            | ANJ_DATA_TYPE_UINT
+                                            | ANJ_DATA_TYPE_TIME);
         ANJ_UNIT_ASSERT_NULL(value);
         anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_INSTANCE_PATH(
                                              10000, 10001, 10002, 10004));
@@ -3637,7 +3786,8 @@ ANJ_UNIT_TEST(cbor_in_huge, huge_payload_split) {
         }
         ANJ_UNIT_ASSERT_EQUAL(result, _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
         ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                            | ANJ_DATA_TYPE_UINT);
+                                            | ANJ_DATA_TYPE_UINT
+                                            | ANJ_DATA_TYPE_TIME);
         ANJ_UNIT_ASSERT_NULL(value);
         anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_INSTANCE_PATH(
                                              10000, 10001, 10002, 10005));
@@ -3665,7 +3815,8 @@ ANJ_UNIT_TEST(cbor_in_huge, huge_payload_split) {
         }
         ANJ_UNIT_ASSERT_EQUAL(result, _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
         ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                            | ANJ_DATA_TYPE_UINT);
+                                            | ANJ_DATA_TYPE_UINT
+                                            | ANJ_DATA_TYPE_TIME);
         ANJ_UNIT_ASSERT_NULL(value);
         anj_uri_path_t_compare(path, &ANJ_MAKE_RESOURCE_INSTANCE_PATH(
                                              20001, 20002, 20003, 20004));
@@ -4035,7 +4186,8 @@ ANJ_UNIT_TEST(cbor_in_huge, huge_payload_byte_by_byte) {
     }
     ANJ_UNIT_ASSERT_EQUAL(result, _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(
             path, &ANJ_MAKE_RESOURCE_INSTANCE_PATH(10000, 10001, 10002, 10003));
@@ -4061,7 +4213,8 @@ ANJ_UNIT_TEST(cbor_in_huge, huge_payload_byte_by_byte) {
     }
     ANJ_UNIT_ASSERT_EQUAL(result, _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(
             path, &ANJ_MAKE_RESOURCE_INSTANCE_PATH(10000, 10001, 10002, 10004));
@@ -4087,7 +4240,8 @@ ANJ_UNIT_TEST(cbor_in_huge, huge_payload_byte_by_byte) {
     }
     ANJ_UNIT_ASSERT_EQUAL(result, _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(
             path, &ANJ_MAKE_RESOURCE_INSTANCE_PATH(10000, 10001, 10002, 10005));
@@ -4113,7 +4267,8 @@ ANJ_UNIT_TEST(cbor_in_huge, huge_payload_byte_by_byte) {
     }
     ANJ_UNIT_ASSERT_EQUAL(result, _ANJ_IO_WANT_TYPE_DISAMBIGUATION);
     ANJ_UNIT_ASSERT_EQUAL(type, ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE
-                                        | ANJ_DATA_TYPE_UINT);
+                                        | ANJ_DATA_TYPE_UINT
+                                        | ANJ_DATA_TYPE_TIME);
     ANJ_UNIT_ASSERT_NULL(value);
     anj_uri_path_t_compare(
             path, &ANJ_MAKE_RESOURCE_INSTANCE_PATH(20001, 20002, 20003, 20004));

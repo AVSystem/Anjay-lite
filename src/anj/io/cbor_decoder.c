@@ -142,9 +142,10 @@ static anj_data_type_t
 lwm2m_type_from_cbor_ll_type(_anj_cbor_ll_value_type_t type) {
     switch (type) {
     case _ANJ_CBOR_LL_VALUE_UINT:
-        return ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_UINT | ANJ_DATA_TYPE_DOUBLE;
+        return ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_UINT | ANJ_DATA_TYPE_DOUBLE
+               | ANJ_DATA_TYPE_TIME;
     case _ANJ_CBOR_LL_VALUE_NEGATIVE_INT:
-        return ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE;
+        return ANJ_DATA_TYPE_INT | ANJ_DATA_TYPE_DOUBLE | ANJ_DATA_TYPE_TIME;
     case _ANJ_CBOR_LL_VALUE_BYTE_STRING:
         return ANJ_DATA_TYPE_BYTES;
     case _ANJ_CBOR_LL_VALUE_TEXT_STRING:
